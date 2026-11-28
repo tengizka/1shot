@@ -63,12 +63,13 @@ class App:
         if active_status or duration_unit:
             from .native_bookings import NativeBookings
             try:
-                self.native_bookings=NativeBookings(self.gizmo,self.cloud,LegacyBridge(self.gizmo,self.cloud,self.store),
+                self.native_bookings=NativeBookings(self.gizmo,self.cloud,self.bridge,
                     int(active_status or ''),int(duration_unit or ''))
             except ValueError:
                 self.native_config_error='Проверьте статус и единицы длительности броней Gizmo в настройках Desk'
         self.stop=threading.Event();self.kick=threading.Event();self.queues=[];self.lock=threading.RLock();self.operations=threading.RLock();self.exit_prompt=threading.Lock()
         self.controller.stopping=self.stop.is_set
+        self.controller.restarting=lambda host_id:host_id!='1' and host_id in self.bridge.players_and_restarting()[1]
         self.bridge.guard=self.controller.guard
         self.accounts=Accounts(self.gizmo,self.cloud,self.store,self.controller.guard)
         from .club_stats import ClubStats

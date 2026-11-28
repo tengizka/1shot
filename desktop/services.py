@@ -1,6 +1,7 @@
 import base64
 from datetime import datetime,timedelta,timezone
 import os
+import threading
 import time
 import uuid
 import requests
@@ -127,31 +128,59 @@ class Cloud:
 
 class LegacyBridge:
     """Existing sync/auth endpoints only. Never calls pending-reservations."""
-    def __init__(self,gizmo,cloud,store):self.gizmo,self.cloud,self.store=gizmo,cloud,store
-    def free_at(self,uid):
-        """When the player's time runs out: their remaining balance time, cached a minute per player."""
+    RESTART_SECONDS = 5 * 60
+
+    def __init__(self, gizmo, cloud, store):
+        self.gizmo, self.cloud, self.store = gizmo, cloud, store
+        self._session_lock = threading.Lock()
+        self._restart_state = store.get('pc_restart', {}) if store is not None else {}
+
+    def players_and_restarting(self):
+        with self._session_lock:
+            players = {str(s.get('hostNumber')): s.get('userId') for s in self.gizmo.sessions()}
+            occupied = {number for number in players if number.isdecimal() and number != '1'}
+            now = time.time()
+            until = {number: end for number, end in self._restart_state.get('until', {}).items()
+                     if end > now and number not in occupied}
+            for number in set(self._restart_state.get('occupied', [])) - occupied:
+                until[number] = now + self.RESTART_SECONDS
+            state = {'occupied': sorted(occupied), 'until': until}
+            if state != self._restart_state:
+                if self.store is not None:
+                    self.store.set('pc_restart', state)
+                self._restart_state = state
+            return players, until
+
+    def free_at(self,uid,include_restart=True):
+        """Earliest estimated booking start, including the PC restart after play."""
         cache=self.__dict__.setdefault('free_cache',{});now=time.time()
-        hit=cache.get(uid)
+        key=(uid,include_restart)
+        hit=cache.get(key)
         if hit and now-hit[0]<60:return hit[1]
         value=None
         try:
             left=self.gizmo.request('GET',f'users/{int(uid)}/balance').get('availableTime')
             # Hours of deposit are not a real end time: beyond 12 hours the PC shows as «надолго».
             if isinstance(left,(int,float)) and not isinstance(left,bool) and 0<left<=12*3600:
-                value=(datetime.now(timezone.utc)+timedelta(seconds=left)).isoformat()
+                restart_seconds=self.RESTART_SECONDS if include_restart else 0
+                value=(datetime.now(timezone.utc)+timedelta(seconds=left+restart_seconds)).isoformat()
         except Exception:pass  # No estimate is fine; the PC just shows as busy.
-        cache[uid]=(now,value)
+        cache[key]=(now,value)
         return value
     def collect_hosts(self):
-        hosts=self.gizmo.hosts();players={str(s.get('hostNumber')):s.get('userId') for s in self.gizmo.sessions()};busy=set(players)
+        hosts=self.gizmo.hosts()
+        players, restarting = self.players_and_restarting()
         rows=[]
         for h in hosts:
             if h.get('isDeleted'):continue
             n=int(h['number']);state=h.get('state')
             zone='ps5' if n==1 else str((n//10)*10) if 10<=n<30 else str((n//100)*100)
-            status='busy' if str(n) in busy else 'broken' if state not in (0,2) else 'reserved' if state==2 else 'free'
+            status='busy' if str(n) in players else 'broken' if state not in (0,2) else 'reserved' if state==2 else 'free'
+            if status == 'free' and str(n) in restarting:
+                status = 'busy'
             row={'host_id':str(n),'gizmo_host_id':str(h['id']),'zone':zone,'status':status,'updated_at':datetime.now(timezone.utc).isoformat()}
-            if status=='busy' and players.get(str(n)):row['free_at']=self.free_at(players[str(n)])
+            if status=='busy' and players.get(str(n)):
+                row['free_at']=self.free_at(players[str(n)], include_restart=n != 1)
             rows.append(row)
         return rows
     def sync(self):

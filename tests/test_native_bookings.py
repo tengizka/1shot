@@ -3,7 +3,7 @@ from datetime import timedelta
 from unittest.mock import Mock
 
 from desktop.native_bookings import NativeBookings, utcnow
-from desktop.services import ApiError
+from desktop.services import ApiError, LegacyBridge
 
 
 class NativeBookingTests(unittest.TestCase):
@@ -22,7 +22,7 @@ class NativeBookingTests(unittest.TestCase):
         self.gizmo.hosts.return_value = [{"id": 37, "number": 105, "state": 0}]
         self.gizmo.sessions.return_value = []
         self.cloud = Mock()
-        self.worker = NativeBookings(self.gizmo, self.cloud, Mock(), 0, 60)
+        self.worker = NativeBookings(self.gizmo, self.cloud, LegacyBridge(self.gizmo, self.cloud, None), 0, 60)
         self.records = []
         self.gizmo.request.side_effect = self.respond
 
@@ -53,6 +53,15 @@ class NativeBookingTests(unittest.TestCase):
         self.records.append(dict(self.row, id=70, userId=77, note="confidential", contactPhone="secret"))
         calendar, _, _ = self.worker.observe()
         self.assertEqual(set(calendar["reservations"][0]), {"gizmo_id", "host_id", "starts_at", "ends_at"})
+        self.assertEqual(self.worker.create(self.job)["status"], "failed")
+        self.assertTrue(all(call.args[0] == "GET" for call in self.gizmo.request.call_args_list))
+
+    def test_pc_restarting_is_busy_and_cannot_be_booked(self):
+        self.gizmo.sessions.return_value = [{"hostNumber": 105}]
+        self.worker.observe()
+        self.gizmo.sessions.return_value = []
+        calendar, _, _ = self.worker.observe()
+        self.assertEqual(calendar["hosts"], [{"host_id": "105", "status": "busy"}])
         self.assertEqual(self.worker.create(self.job)["status"], "failed")
         self.assertTrue(all(call.args[0] == "GET" for call in self.gizmo.request.call_args_list))
 

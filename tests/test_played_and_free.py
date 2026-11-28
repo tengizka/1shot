@@ -1,6 +1,10 @@
 import unittest
 from datetime import datetime,timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from desktop.accounts import span_hours
+from desktop.engine import Store
 from desktop.services import LegacyBridge
 
 class SpanTests(unittest.TestCase):
@@ -21,10 +25,29 @@ class FreeAtTests(unittest.TestCase):
  def test_busy_host_gets_end_time(self):
   rows={r['host_id']:r for r in LegacyBridge(Gizmo(5400),None,None).collect_hosts()}
   left=(datetime.fromisoformat(rows['13']['free_at'])-datetime.now(timezone.utc)).total_seconds()
-  self.assertTrue(5300<left<=5400);self.assertNotIn('free_at',rows['14'])
+  self.assertTrue(5600<left<=5700);self.assertNotIn('free_at',rows['14'])
  def test_long_deposit_has_no_end_time(self):
   rows={r['host_id']:r for r in LegacyBridge(Gizmo(20*3600),None,None).collect_hosts()}
   self.assertIsNone(rows['13']['free_at'])
+
+ def test_restart_window_survives_desk_restart_and_expires_per_pc(self):
+  gizmo=Gizmo(5400)
+  with TemporaryDirectory() as folder, patch('desktop.services.time.time') as clock:
+   store=Store(Path(folder)/'desk.sqlite3')
+   clock.return_value=1000
+   LegacyBridge(gizmo,None,store).collect_hosts()
+   gizmo.sessions=lambda:[]
+   bridge=LegacyBridge(gizmo,None,store)
+   clock.return_value=1005
+   rows={row['host_id']:row for row in bridge.collect_hosts()}
+   self.assertEqual(rows['13']['status'],'busy')
+   self.assertNotIn('free_at',rows['13'])
+   self.assertEqual(rows['14']['status'],'free')
+   bridge=LegacyBridge(gizmo,None,store)
+   clock.return_value=1304
+   self.assertEqual(bridge.collect_hosts()[0]['status'],'busy')
+   clock.return_value=1305
+   self.assertEqual(bridge.collect_hosts()[0]['status'],'free')
 
 class ClubStats:
  def __init__(self):self.calls=[]

@@ -76,11 +76,14 @@ class NativeBookings:
                 "host_id": number,
                 "status": "free" if host.get("state") == 0 else "unavailable",
             }
-        for session in self.gizmo.sessions():
-            host = by_number.get(str(session.get("hostNumber")))
+        players, restarting = self.bridge.players_and_restarting()
+        for number in players.keys() | restarting.keys():
+            host = by_number.get(number)
             if host and host["status"] == "free":
                 host["status"] = "busy"
-                host["free_at"] = self.bridge.free_at(session["userId"]) if session.get("userId") else None
+                user = players.get(number)
+                if user:
+                    host["free_at"] = self.bridge.free_at(user)
 
         intervals = []
         reservations = self.active_reservations()

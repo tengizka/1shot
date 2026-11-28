@@ -48,6 +48,7 @@ class Controller:
         self.lease_mono=0
         self.rows=[]
         self.errors=[]
+        self.restarting=lambda host_id:False
     def guard(self):
         if getattr(self,'stopping',lambda:False)():raise UnsafeOperation('Агент завершает работу')
         if self.clock()+10>=self.lease_until or time.monotonic()+10>=self.lease_mono: raise UnsafeOperation('Lease панели истёк; действия Gizmo остановлены')
@@ -175,6 +176,12 @@ class Controller:
         # The PC is locked ahead of time: BOOKING_LOCK_HOURS (default 2) before the booked start.
         if now<timestamp(b['starts_at'])-lock_lead():return
         h=self.fresh_host(b)
+        if (not record and not b.get('admin_created') and
+                (b['status'] in ('requested','waiting') or b.get('instant') and b['status']=='checkin_pending') and
+                self.restarting(str(b['host_id']))):
+            if b['status']=='requested' and not b.get('instant'):
+                self.transition(b,'waiting','ПК перезагружается')
+            return
         if b.get('instant') and not record and b['status'] in ('requested','waiting','checkin_pending'):
             if b.get('for_friend'):raise UnsafeOperation('Прямой вход разрешён только в свой аккаунт')
             if h.get('state')!=0 or self.sessions(h):raise UnsafeOperation('ПК уже занят или заблокирован. Вход отменён')

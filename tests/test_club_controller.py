@@ -63,6 +63,15 @@ class TestClubController(unittest.TestCase):
   self.cloud.b.update(starts_at=iso(NOW+3600),hold_until=iso(NOW+5400));self.gizmo.active=[{'hostId':50,'userId':99}]
   self.ctrl.tick();self.ctrl.tick();self.assertEqual(self.cloud.b['status'],'waiting');self.assertEqual(self.cloud.calls,['waiting'],'one waiting alert, not one per tick');self.assertEqual(self.gizmo.locks,[],'never kicks the player')
   self.gizmo.active=[];self.now+=600;self.ctrl.tick();self.assertEqual(self.gizmo.locks,[True]);self.assertEqual(self.cloud.b['status'],'holding')
+ def test_accepted_guest_booking_waits_while_pc_restarts(self):
+  self.ctrl.restarting=lambda host_id:host_id=='101' and self.now<NOW+300
+  self.ctrl.tick()
+  self.assertEqual(self.cloud.b['status'],'waiting')
+  self.assertEqual(self.gizmo.locks,[])
+  self.now+=300
+  self.ctrl.tick()
+  self.assertEqual(self.cloud.b['status'],'holding')
+  self.assertEqual(self.gizmo.locks,[True])
  def test_busy_until_the_start_still_cancels(self):
   self.cloud.b.update(starts_at=iso(NOW+3600),hold_until=iso(NOW+5400));self.gizmo.active=[{'hostId':50,'userId':99}]
   self.ctrl.tick();self.now+=3600;self.ctrl.tick();self.assertEqual(self.cloud.b['status'],'cancelled');self.assertEqual(self.gizmo.locks,[])
