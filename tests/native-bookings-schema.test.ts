@@ -15,6 +15,7 @@ Deno.test('native calendar gates writes, preserves adjacent intervals, and never
     create table reservations(status text,created_at timestamptz);
   `);
   await db.exec(await Deno.readTextFile('supabase/migrations/202611270001_native_bookings.sql'));
+  await db.exec(await Deno.readTextFile('supabase/migrations/202611290001_native_bookings_free_hosts.sql'));
   const q = async (sql:string,args:unknown[]=[]) => (await db.query<{r:any}>(sql,args)).rows[0]?.r;
   assert.equal(await q('select booking_backend r from club_settings'), 'desk');
   await assert.rejects(db.exec("update club_settings set booking_backend='gizmo'"), /drain/);
@@ -51,11 +52,12 @@ Deno.test('native calendar gates writes, preserves adjacent intervals, and never
   assert.deepEqual(Object.keys(read.reservations[0]).sort(),['ends_at','host_id','starts_at']);
   await assert.rejects(create(1,alice,'999',0,120),/Выберите/);
   await assert.rejects(create(1,alice,'105',0,121),/Время уже занято/);
-  await assert.rejects(create(1,alice,'106',0,30),/ПК недоступен/);
+  await assert.rejects(create(1,alice,'106',0,30),/ПК сейчас занят/);
+  await assert.rejects(create(1,alice,'106',60,120),/ПК сейчас занят/);
   assert.equal((await create(1,alice,'105',0,120)).status,'queued');
   assert.equal((await create(1,alice,'105',0,120)).id,alice);
   await assert.rejects(create(2,alice,'105',0,120),/уже использован/);
-  await assert.rejects(create(1,crypto.randomUUID(),'106',30,60),/уже есть бронь/);
+  await assert.rejects(create(1,crypto.randomUUID(),'105',180,210),/уже есть бронь/);
   await assert.rejects(create(2,bob,'105',0,30),/Время уже занято/);
   assert.equal((await work('claim')).job.id,alice);
   assert.equal((await work('claim')).job,null);
@@ -66,6 +68,7 @@ Deno.test('native calendar gates writes, preserves adjacent intervals, and never
   assert.equal(await cancel(1,alice),true);
   assert.equal((await work('claim')).job.status,'cancelling');
   await work('finish',{id:alice,status:'cancelled'});
+  await work('sync',{...snapshot,hosts:[snapshot.hosts[0],{host_id:'106',status:'free'}]});
   assert.equal((await create(2,bob,'106',30,60)).status,'queued');
   assert.equal((await work('claim')).job.id,bob);
   await db.exec("update club_native_bookings set changed_at=now()-interval '91 seconds' where status='creating'");

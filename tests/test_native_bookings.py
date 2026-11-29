@@ -74,6 +74,18 @@ class NativeBookingTests(unittest.TestCase):
         self.assertEqual(self.worker.create(self.job)["status"], "failed")
         self.assertTrue(all(call.args[0] == "GET" for call in self.gizmo.request.call_args_list))
 
+    def test_active_session_blocks_booking_even_for_a_later_start(self):
+        self.gizmo.sessions.return_value = [{"hostNumber": 105, "userId": 99}]
+        calendar, _, _ = self.worker.observe()
+        self.assertEqual(calendar["hosts"], [{"host_id": "105", "status": "busy"}])
+        self.assertEqual(self.worker.create(self.job)["status"], "failed")
+        self.assertTrue(all(call.args[0] == "GET" for call in self.gizmo.request.call_args_list))
+
+    def test_session_started_after_calendar_read_blocks_write(self):
+        self.gizmo.sessions.side_effect = [[], [{"hostNumber": 105, "userId": 99}]]
+        self.assertEqual(self.worker.create(self.job)["status"], "failed")
+        self.assertTrue(all(call.args[0] == "GET" for call in self.gizmo.request.call_args_list))
+
     def test_overlap_written_during_put_goes_to_review(self):
         def insert_conflict(method, path, **kwargs):
             result = self.respond(method, path, **kwargs)

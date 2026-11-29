@@ -89,9 +89,6 @@ class NativeBookings:
             host = by_number.get(number)
             if host and host["status"] == "free":
                 host["status"] = "busy"
-                user = players.get(number)
-                if user:
-                    host["free_at"] = self.bridge.free_at(user)
 
         intervals = []
         reservations = self.active_reservations()
@@ -133,10 +130,7 @@ class NativeBookings:
         self.gizmo.user(user)
         snapshot, hosts, reservations = self.observe()
         host = next((h for h in snapshot["hosts"] if h["host_id"] == job["host_id"]), None)
-        now = utcnow()
-        if (started <= now or not host or host["status"] == "unavailable"
-                or (host["status"] == "busy" and (not host.get("free_at") or
-                    not now < timestamp(host["free_at"]) <= started))):
+        if started <= utcnow() or not host or host["status"] != "free":
             return {"status": "failed", "message": "ПК недоступен на выбранное время"}
         number = host["host_id"]
         host_id = hosts[number]
@@ -146,7 +140,11 @@ class NativeBookings:
                    for r in reservations):
             return {"status": "failed", "message": "Интервал уже занят. Выберите другой ПК или время"}
 
-        self.server("permit", id=job["id"])  # Check the lease after the reads, immediately before writing.
+        self.server("permit", id=job["id"])
+        # A guest can start playing while the reservation calendar is being read.
+        players, restarting = self.bridge.players_and_restarting()
+        if number in players or number in restarting:
+            return {"status": "failed", "message": "ПК уже занят. Выберите другой компьютер"}
         reservation_id = None
         try:
             result = self.gizmo.request("PUT", "reservations", params={
