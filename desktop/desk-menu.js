@@ -3,7 +3,7 @@
    No system dialogs and no confirmations for routine actions. */
 (()=>{
  const ICON={login:'<path d="M10 17l5-5-5-5M15 12H3M14 3h7v18h-7"/>',book:'<rect x="3" y="5" width="18" height="16"/><path d="M3 10h18M8 2v5M16 2v5"/>',lock:'<rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',unlock:'<rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 7.6-1.8"/>',rent:'<rect x="7" y="2" width="10" height="20" rx="5"/><path d="M12 2v7M7 9h10"/>',back:'<path d="M19 12H5m6-6-6 6 6 6"/>',logout:'<path d="M14 3h7v18h-7M10 17l-5-5 5-5M5 12h12"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>'};
- const svg=name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
+ const svg=name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name==='cancel-review'?'close':name]}</svg>`;
  const menu=document.createElement('div');menu.id='host-menu';menu.className='host-menu';menu.hidden=true;menu.setAttribute('role','dialog');document.body.append(menu);
  const flash=document.createElement('div');flash.id='desk-flash';flash.setAttribute('role','status');document.body.append(flash);
  let groupReq={},host=null,group=[],view='main',info=null,infoSeq=0,requestId=null,slot=null,working=false;
@@ -52,6 +52,9 @@
     tiles.push(tile('rent','Аренда'));
     html+=`<div class="menu-tiles">${tiles.join('')}</div>`;
    }
+   if(booking?.status==='attention'&&!booking.instant){
+    html+=`<div class="menu-tiles">${tile('cancel-review','Снять старую бронь','danger')}</div>`;
+   }
   }else if(view==='multi'){
    // Several PCs picked: block / unblock them together or book them for one guest.
    const free=group.filter(id=>bookable(id)),locked=group.filter(id=>statusOf(id)==='reserved'&&!activeBooking(id));
@@ -79,7 +82,7 @@
  async function loadInfo(){const seq=++infoSeq,id=host;info=null;const r=await invoke('host_info',id);if(seq!==infoSeq||host!==id)return;info=r||{error:'Нет связи с Desk'};if(view==='main')render()}
  window.openHostMenu=(id,start='main',hosts=[])=>{host=String(id);group=hosts.map(String);view=start;requestId=null;info=null;slot=null;menu.hidden=false;render();if(statusOf(host)==='busy')loadInfo();if(start==='login')$('menu-login-search')?.focus()};
  window.closeHostMenu=()=>{menu.hidden=true;host=null;infoSeq++};
- window.renderHostMenu=()=>{if(!host||menu.hidden||working)return;if(view==='main'){const key=statusOf(host)+!!activeBooking(host)+!!ownHold(host);if(menu.dataset.key!==key){menu.dataset.key=key;render();if(statusOf(host)==='busy'&&!info)loadInfo()}}};
+ window.renderHostMenu=()=>{if(!host||menu.hidden||working)return;if(view==='main'){const b=activeBooking(host),key=JSON.stringify([statusOf(host),b?.id,b?.status,!!ownHold(host)]);if(menu.dataset.key!==key){menu.dataset.key=key;render();if(statusOf(host)==='busy'&&!info)loadInfo()}}};
  addEventListener('resize',place);
 
  function slotTimes(){const step=1800000,first=Math.ceil((Date.now()+5*60000)/step)*step,out=[];for(let t=first;t<Date.now()+86400000;t+=step)out.push(t);return out}
@@ -118,6 +121,18 @@
   if(action==='back'){view=view==='group'?'multi':'main';return render()}
   if(t.dataset.copy!==undefined){if(await deskCopy(t.dataset.copy)){t.classList.add('copied');setTimeout(()=>t.classList.remove('copied'),900);say('Скопировано: '+t.dataset.copy)}else say('Не удалось скопировать');return}
   if(action==='logout'){armTap(t.querySelector('span'),'Точно?',async()=>{working=true;const id=host;const r=await invoke('logout_host',id,info.user_id);working=false;say(r?.ok?'Гость вышел с '+hostName(id):r?.error||'Нет ответа');if(r?.ok)closeHostMenu()});return}
+  if(action==='cancel-review'){
+   armTap(t.querySelector('span'),'Точно?',async()=>{
+    const booking=activeBooking(host);
+    if(booking?.status!=='attention'||booking.instant)return;
+    working=true;
+    const result=await invoke('cancel_booking',booking.id);
+    working=false;
+    if(result?.ok)closeHostMenu();
+    say(result?.ok?'Отмена отправлена':result?.error||'Не удалось снять бронь');
+   });
+   return;
+  }
   if(view==='multi'&&action==='book'){view='group';render();$('menu-book-name')?.focus();return}
   if(view==='multi'&&(action==='lock'||action==='unlock')){
    const ids=group.filter(id=>action==='lock'?statusOf(id)==='free'&&id!=='1':statusOf(id)==='reserved'&&!activeBooking(id));

@@ -23,8 +23,8 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   });
   await page.evaluate(async()=>{for(let i=0;i<20;i++){state.rows[1].message='Новое событие '+i;state.rows[0].updated_at=new Date().toISOString();state.hosts[1].status=i%2?'free':'busy';state.last_sync=Date.now()/1000;await refresh()}});
   assert.deepEqual(await page.evaluate(()=>({card:originalCard===document.querySelector('[data-booking-id="a"]'),detail:originalDetail.open,host:originalHost===document.querySelector('[data-host-id="11"]'),selection:getSelection().toString(),mutations:observed.length,fetches:calls.filter(c=>c[0]==='guest').length})),{card:true,detail:true,host:true,selection:'ПК 11',mutations:0,fetches:1});
-  await page.evaluate(async()=>{observer.disconnect();state.rows[0].status='attention';await refresh()});
-  assert.equal(await page.evaluate(()=>getSelection().toString()),'ПК 11');assert.match(await first.getAttribute('class'),/attention/);
+  await page.evaluate(async()=>{observer.disconnect();state.rows[0].status='waiting';await refresh()});
+  assert.equal(await page.evaluate(()=>getSelection().toString()),'ПК 11');assert.match(await first.getAttribute('class'),/waiting/);
   await first.getByRole('button',{name:'Копировать телефон'}).click();await first.getByRole('button',{name:'Копировать номер брони'}).click();assert.deepEqual(await page.evaluate(()=>copied),['+79990000001','a']);
   await page.evaluate(()=>{window.failCopy=true;document.execCommand=()=>false});await first.getByRole('button',{name:'Копировать номер брони'}).click();assert.match(await first.innerText(),/Ctrl\+C/);
   await page.locator('.group-tab[data-group="guests"]').click();await page.locator('section:not([hidden]) .subnav button[data-page="accounts"]').click();await page.locator('#account-search').fill('Иванова');await page.waitForSelector('#account-options button');

@@ -107,7 +107,18 @@ class TestClubController(unittest.TestCase):
   self.cloud.b.update(protocol=2,instant=True);self.ctrl.tick();self.assertEqual(self.cloud.b['status'],'checkin_pending');self.assertNotIn('holding',self.cloud.calls);self.assertEqual(self.gizmo.logins,[(7,50)]);self.assertEqual(self.gizmo.locks,[]);self.ctrl.tick();self.assertEqual(self.gizmo.logins,[(7,50)])
  def test_direct_login_timeout_is_not_replayed_and_never_locks(self):
   self.cloud.b.update(protocol=2,instant=True);self.gizmo.fail_login=True;self.ctrl.tick();self.ctrl.tick();self.assertEqual(self.gizmo.locks,[]);self.assertEqual(self.gizmo.logins,[(7,50)])
-  self.gizmo.active=[{'hostId':50,'userId':7}];self.ctrl.tick();self.assertEqual(self.cloud.b['status'],'in_session');self.assertEqual(self.gizmo.logins,[(7,50)])
+  self.gizmo.active=[{'hostNumber':101,'userId':7}];self.ctrl.tick();self.assertEqual(self.cloud.b['status'],'in_session');self.assertEqual(self.gizmo.logins,[(7,50)])
+ def test_unconfirmed_direct_login_expires_without_touching_other_session(self):
+  self.cloud.b.update(protocol=2,instant=True)
+  self.gizmo.fail_login=True
+  self.ctrl.tick()
+  self.assertEqual(self.cloud.b['status'],'attention')
+  self.now+=3601
+  self.gizmo.active=[{'hostId':50,'hostNumber':101,'userId':99}]
+  self.ctrl.tick()
+  self.assertEqual(self.cloud.b['status'],'expired')
+  self.assertEqual(self.gizmo.logins,[(7,50)])
+  self.assertEqual(self.gizmo.locks,[])
  def test_direct_login_rejects_busy_and_foreign_locked_pc(self):
   self.cloud.b.update(protocol=2,instant=True);self.gizmo.active=[{'hostId':50,'userId':99}];self.ctrl.tick();self.assertEqual(self.gizmo.logins,[]);self.assertEqual(self.gizmo.locks,[])
   self.cloud.b['status']='requested';self.gizmo.active=[];self.gizmo.h['state']=2;self.ctrl.tick();self.assertEqual(self.gizmo.logins,[]);self.assertEqual(self.gizmo.locks,[])
@@ -121,11 +132,11 @@ class TestClubController(unittest.TestCase):
   self.cloud.b.update(protocol=2,instant=True)
   self.cloud.snapshot=lambda cursor:{'bookings':[copy.deepcopy(self.cloud.b)],'events':[{'id':1,'kind':'created','booking_id':'b'},{'id':2,'kind':'attention','booking_id':'old','instant':True}],'lease_seconds':30}
   self.ctrl.tick();self.assertEqual(self.store.get('alerts'),{});self.assertEqual(self.store.get('event_cursor'),2)
- def test_admin_bookings_do_not_notify_but_problems_do(self):
-  # Bookings the admin made in Desk (one per PC of a group) give no «new booking» toast; a problem with them still alerts.
+ def test_admin_and_booking_review_events_do_not_notify(self):
   self.cloud.b.update(admin_created=True)
+  self.store.set('alerts',{'0':{'id':0,'kind':'attention','booking_id':'b'}})
   self.cloud.snapshot=lambda cursor:{'bookings':[copy.deepcopy(self.cloud.b)],'events':[{'id':1,'kind':'created','booking_id':'b'},{'id':2,'kind':'attention','booking_id':'b'}],'lease_seconds':30}
-  self.ctrl.tick();self.assertEqual(list(self.store.get('alerts')),['2'])
+  self.ctrl.tick();self.assertEqual(self.store.get('alerts'),{})
  def test_normal_booking_still_notifies(self):
   self.cloud.snapshot=lambda cursor:{'bookings':[copy.deepcopy(self.cloud.b)],'events':[{'id':1,'kind':'created','booking_id':'b'}],'lease_seconds':30}
   self.ctrl.tick();self.assertIn('1',self.store.get('alerts'))

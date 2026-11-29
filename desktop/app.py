@@ -505,7 +505,7 @@ class App:
     def work(self):
         last_legacy=0;budget=PollBudget()
         while not self.stop.is_set():
-            started=time.monotonic();failed=False
+            started=time.monotonic();failed=False;account_error=''
             try:
                 with self.operations:
                     snapshot=self.controller.tick()
@@ -523,14 +523,14 @@ class App:
                         self.accounts.tick(snapshot["desk"]);self.protocol_ready=True
                         self.password_requests=[{k:r.get(k) for k in ('id','gizmo_user_id','telegram_id','created_at')} for r in self.accounts.requests]
                     except Exception as error:
-                        self.protocol_ready=False;self.controller.errors.append('Аккаунты: '+str(error))
+                        self.protocol_ready=False;account_error='Аккаунты: '+str(error)
                 with self.lock:
                     self.rows=[]
                     for b in self.controller.rows:
                         record=self.store.get('booking:'+b['id'],{})
                         self.rows.append({k:b.get(k) for k in ('id','username','telegram_id','gizmo_user_id','host_id','mode','duration_kind','status','starts_at','ends_at','hold_until','message','for_friend','instant','protocol','admin_created','guest_name')}|{'code':record.get('code') if b['status']=='holding' and time.time()-record.get('code_at',0)<180 else None})
                     native_error=self.native_bookings.error if self.native_bookings else self.native_config_error
-                    self.online=True;self.error=' · '.join(self.controller.errors+(['Gizmo: '+native_error] if native_error else []))
+                    self.online=True;self.error=' · '.join([error for error in (account_error,'Gizmo: '+native_error if native_error else '') if error])
             except Exception as error:
                 failed=True
                 with self.lock:self.online=False;self.protocol_ready=False;self.error=str(error)[:220]

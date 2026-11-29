@@ -66,7 +66,9 @@ class Controller:
         return h
     def sessions(self,h):
         self.guard()
-        return [s for s in self.gizmo.sessions() if str(s.get('hostId'))==str(h['id'])]
+        return [s for s in self.gizmo.sessions()
+                if (str(s['hostId'])==str(h['id']) if s.get('hostId')
+                    else str(s.get('hostNumber'))==str(h['number']))]
     def release(self,b,record,h):
         if not record or record.get('phase') not in ('locked','release_sent'):
             raise UnsafeOperation('Нет доказательства, что блокировку поставило наше приложение')
@@ -137,9 +139,11 @@ class Controller:
         # Verify an already-sent login before handling expiry: never replay the POST.
         if record and record.get('phase')=='login_sent':
             h=self.fresh_host(b);sessions=self.sessions(h)
-            if any(int(s.get('userId',-1))==int(b['gizmo_user_id']) for s in sessions):
+            if self.own_session(b,sessions):
                 if self.transition(b,'in_session','Вход подтверждён активной сессией Gizmo'):
                     record['phase']='session';self.store.set(key,record)
+            elif record.get('direct') and now>=timestamp(b['hold_until']):
+                self.transition(b,'expired','Время заявки на вход вышло')
             elif now-record['sent_at']>15:
                 self.attention(b,'Результат входа неизвестен. Не повторяем команду; проверьте ПК вручную')
             return
@@ -261,12 +265,12 @@ class Controller:
         self.rows=snapshot['bookings']
         alerts=self.store.get('alerts',{})
         instant_ids={b['id'] for b in self.rows if b.get('instant')}
-        # The admin made these bookings in Desk himself: no «new booking» toast or sound for them (problems still alert).
+        # Staff bookings and direct logins do not need a new-booking notice.
         admin_ids={b['id'] for b in self.rows if b.get('admin_created')}
         quiet=lambda e:e.get('instant') or e.get('booking_id') in instant_ids or (e.get('kind')=='created' and e.get('booking_id') in admin_ids)
-        alerts={key:event for key,event in alerts.items() if event.get('kind') in ('created','attention','waiting') and not quiet(event)}
+        alerts={key:event for key,event in alerts.items() if event.get('kind') in ('created','waiting') and not quiet(event)}
         for event in snapshot.get('events',[]):
-            if not quiet(event) and event['kind'] in ('created','attention','waiting'):
+            if not quiet(event) and event['kind'] in ('created','waiting'):
                 alerts[str(event['id'])]=event
             self.store.set('alerts',alerts)
             self.store.set('event_cursor',event['id'])

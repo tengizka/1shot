@@ -73,23 +73,6 @@ function makeBookingCard(){
   else setDeskText(detailStatus,r?.error||'Нет связи с Gizmo');
  });
  const actions=el(card,'actions','div','actions');actions.append(details);
- const seat=document.createElement('button');seat.type='button';seat.className='btn-seat';seat.textContent='Посадить';seat.setAttribute('aria-label','Гость пришёл / Посадить за ПК');seat.title='Гость пришёл — посадить за ПК';actions.append(seat);
- seat.onclick=async()=>{
-  const b=card.booking;
-  if(arrivedMode(b)){
-   seat.disabled=true;card.classList.add('leaving');
-   const r=await invoke('guest_arrived',b.id);seat.disabled=false;
-   if(r?.ok)window.deskFlash?.('Гость пришёл · '+hostName(b.host_id)+' разблокирован');else{card.classList.remove('leaving');setDeskText(copyStatus,r?.error||'Нет ответа от сервера')}
-   return;
-  }
-  if(b.gizmo_user_id&&b.gizmo_user_id>0){
-   setDeskText(copyStatus,'Выполняем посадку за ПК…');
-   const res=await invoke('seat_guest',b.id,b.host_id,b.gizmo_user_id);
-   setDeskText(copyStatus,res?.ok?'Гость посажен за ПК '+b.host_id:res?.error||'Ошибка посадки');
-  }else if(window.openHostMenu){selectHost(b.host_id);window.openHostMenu(b.host_id,'login')}
-  else{panel('accounts');$('account-search').focus();setDeskText(copyStatus,'Бронь без аккаунта. Выберите аккаунт гостя для посадки за ПК '+b.host_id)}
- };
- fields.seat=seat;
  // A note on the booking (who called, what they asked for): written now or later, saved on the server.
  const noteBtn=document.createElement('button');noteBtn.type='button';noteBtn.className='btn-note';noteBtn.textContent='Заметка';actions.append(noteBtn);
  const noteText=el(card,'note','p','booking-note');
@@ -108,20 +91,16 @@ function makeBookingCard(){
  card.update=b=>{
   card.booking=b;card.dataset.bookingId=b.id;const cl='card '+b.status+(card.classList.contains('leaving')?' leaving':'');if(card.className!==cl)card.className=cl;
   const identity=JSON.stringify([b.gizmo_user_id,b.telegram_id]);if(identity!==card.identity){card.identity=identity;delete details.dataset.loaded;setDeskText(detailStatus,'')}
-  setDeskText(fields.tag,b.instant?'ВХОД СЕЙЧАС':b.admin_created?'ОТ АДМИНА':b.mode==='arrival'?'В ТЕЧЕНИЕ ЧАСА':'КО ВРЕМЕНИ');setDeskText(fields.host,hostName(b.host_id));
+  setDeskText(fields.tag,b.admin_created?'ОТ АДМИНА':b.mode==='arrival'?'В ТЕЧЕНИЕ ЧАСА':'КО ВРЕМЕНИ');setDeskText(fields.host,hostName(b.host_id));
   setDeskText(fields.guest,(b.guest_name||b.username||'Гость')+(b.for_friend?' · для друга':''));setDeskText(fields.status,labels[b.status]||b.status);
   setDeskText(fields.time,clubArrivalLabel(b.starts_at)+' → '+(b.duration_kind==='open'?'как пойдёт':fmt(b.ends_at)));
   if(!details.dataset.loaded)guestInfo([[b.first_name,b.last_name].filter(Boolean).join(' '),b.username,b.mobile_phone,b.gizmo_user_id,b.telegram_id]);
   fields.codeLabel.hidden=fields.code.hidden=!b.code;setDeskText(fields.code,b.code);setDeskText(fields.message,b.message||'');setDeskText(fields.id,'Бронь '+b.id);
-  const arrive=arrivedMode(b);setDeskText(fields.seat,arrive?'Гость пришёл':'Посадить');fields.seat.title=arrive?'Гость пришёл: бронь закрывается, ПК разблокируется':'Гость пришёл — посадить за ПК';fields.seat.setAttribute('aria-label',fields.seat.title);
-  fields.seat.hidden=!(arrive?['holding','requested','waiting','attention']:['holding','requested','waiting','checkin_pending']).includes(b.status)||b.host_id==='1';
   setDeskText(fields.note,b.admin_note||'');fields.note.hidden=!b.admin_note;noteBtn.classList.toggle('has-note',!!b.admin_note);
   cancel.hidden=!['requested','waiting','holding','attention','checkin_pending','release_requested','in_session'].includes(b.status);
  };
  return card;
 }
-// A booking the admin made for a guest who phoned (no Gizmo account): the guest just comes, nobody is logged in.
-function arrivedMode(b){return !!b.admin_created&&!b.instant&&!(b.gizmo_user_id>0)}
 // Company bookings: admin bookings with the same start and name are shown as one block.
 const groupKey=b=>b.admin_created&&b.guest_name?b.starts_at+'|'+b.guest_name:null;
 function makeGroup(key){
@@ -154,7 +133,7 @@ function gizmoCard(b,stale){
 function bookings(s){
  const grid=$('grid');
  // A guest who already sat down is a session, not a booking: the card leaves the list at once.
- const rows=s.rows.filter(b=>(!b.instant||b.status==='attention')&&b.status!=='in_session').sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at)||Number(a.host_id)-Number(b.host_id));
+ const rows=s.rows.filter(b=>!b.instant&&!['attention','in_session','cancelled','expired','completed'].includes(b.status)).sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at)||Number(a.host_id)-Number(b.host_id));
  const native=gizmoBookings(s);
  setDeskText($('booking-total'),rows.length+native.length||'');
  const existing=new Map([...grid.querySelectorAll('.card[data-booking-id]')].map(card=>[card.dataset.bookingId,card]));
@@ -209,7 +188,7 @@ function buildPlan(container,{picker=false,onPick,onMenu}={}){
  return buttons;
 }
 window.buildDeskPlan=buildPlan;
-const STATE_SHORT={free:'',busy:'',reserved:'бронь',broken:'ремонт',unknown:'',connecting:'вход'};
+const STATE_SHORT={free:'',busy:'',reserved:'бронь',broken:'ремонт',unknown:''};
 function hall(s){
  const map=$('desk-map'),fresh=s.last_sync&&Date.now()/1000-s.last_sync<30;
  if(!map.children.length){buildPlan(map,{
@@ -229,10 +208,10 @@ function hall(s){
   if(Date.parse(b.starts_at)>Date.now()&&(!future.has(b.host_id)||Date.parse(b.starts_at)<Date.parse(future.get(b.host_id).starts_at)))future.set(b.host_id,b);
  }
  for(const btn of map.querySelectorAll('[data-host-id]')){
-  const id=btn.dataset.hostId,connecting=s.rows.some(b=>b.instant&&b.host_id===id&&['requested','holding','checkin_pending'].includes(b.status));
-  const status=connecting?'connecting':fresh?(hosts.get(id)?.status||'unknown'):'unknown';
+  const id=btn.dataset.hostId;
+  const status=fresh?(hosts.get(id)?.status||'unknown'):'unknown';
   if(status==='free')free++;else if(status==='busy')busy++;else if(status==='reserved')booked++;
-  const reservation=s.rows.find(b=>b.host_id===id&&!b.instant&&!b.admin_created&&['requested','waiting','holding','attention','checkin_pending','cancel_requested'].includes(b.status));
+  const reservation=s.rows.find(b=>b.host_id===id&&!b.instant&&!b.admin_created&&['requested','waiting','holding','checkin_pending','cancel_requested'].includes(b.status));
   const phone=btn.querySelector('.miniapp-booking');if(phone.hidden===!!reservation)phone.hidden=!reservation;
   const queued=(s.queues||[]).find(q=>q.host_id===id);
   // Locked for a booking (2 hours ahead): green lock, hover shows who booked and when.
@@ -252,7 +231,6 @@ function hall(s){
   // Queue from the app: an hourglass on the tile; the hover names who waits. The PC goes to them 3 minutes after it frees.
   const mark=btn.querySelector('.queue-mark');
   if(mark){if(mark.hidden===!!queued)mark.hidden=!queued;const q=queued?'Очередь: '+queued.username:'';if((btn.dataset.queue||'')!==q){if(q)btn.dataset.queue=q;else delete btn.dataset.queue}}
-  const attention=s.rows.some(b=>b.host_id===id&&b.status==='attention');btn.classList.toggle('attention',attention);
   btn.classList.toggle('has-rental',(s.rentals||[]).some(r=>r.host===id));
   btn.classList.toggle('selected',picked.has(id));
   if(btn.dataset.status===status)continue;
