@@ -3,7 +3,7 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
  const browser=await chromium.launch({executablePath:await binary.executablePath(),args:binary.args,headless:true});
  try{
   const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),calls=[],errors=[];
-  let online=false,missing=false;
+  let online=false,missing=false,maintenance=false;
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{
    window.Telegram={WebApp:{initData:'test-only',initDataUnsafe:{user:{id:123}},ready(){},expand(){},enableClosingConfirmation(){},setHeaderColor(){},setBackgroundColor(){}}};
@@ -19,6 +19,7 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
    if(url.pathname.endsWith('/club-bookings')){
     const b=route.request().postDataJSON();calls.push(b.action);
     const data=b.action==='capabilities'?{enabled:true,protocol:2,poll_bundle:1}:{bookings:[],hosts:[],account:null,commands:[]};
+    data.maintenance=maintenance;
     if(!missing)data.desk={online,valid_for_ms:online?30000:0};
     return route.fulfill({contentType:'application/json',body:JSON.stringify(data)});
    }
@@ -59,6 +60,10 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   await page.evaluate(()=>localStorage.setItem('1shot_v2_profile',JSON.stringify({telegram_id:123,username:'guest',gizmo_user_id:7})));
   await page.reload();await hidden();await page.waitForTimeout(1000);calls.length=0;
   await page.waitForTimeout(5500);assert.deepEqual(calls,['state']);
+  maintenance=true;await resume();
+  await page.waitForSelector('#desk-availability[open][data-state="manual"]');
+  assert.match(await page.textContent('#desk-availability-copy'),/окончания техработ/);
+  maintenance=false;await resume();await hidden();
   online=false;await shown();online=true;await hidden();
   assert.deepEqual(errors,[]);
   console.log('PASS: guest/signed startup, blocked writes/Escape, auto loss/recovery, stale/delayed lease, hidden pause, safe errors and one bundled poll.');

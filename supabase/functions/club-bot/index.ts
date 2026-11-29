@@ -1,3 +1,4 @@
+import {isMaintenanceOwner} from '../_shared/maintenance.ts';
 // Telegram bot @oneshotagent: greets guests on /start and opens the 1SHOT mini-app.
 // GET ?setup=1 points Telegram at this function and sets the menu button and descriptions (safe to repeat).
 const TOKEN=Deno.env.get('TELEGRAM_BOT_TOKEN')||'';
@@ -350,6 +351,30 @@ async function postFromPhoto(chat:number,msg:{photo:{file_id:string}[],caption?:
  await tg('sendMessage',{chat_id:chat,reply_to_message_id:sent.result?.message_id,text:'👆 Так пост будет выглядеть в канале. Если всё ок, жми «Опубликовать в канал» или «Сделать рассылку». Если нет, просто пришли новую картинку с текстом.'});
 }
 const POST_HELP='📸 <b>Пост с кнопкой</b>\n\n1. Пришли мне картинку, а текст поста напиши в подписи к ней.\n2. Я пришлю готовый пост: наши эмодзи, зелёная кнопка «Забронировать место».\n3. Жми «Опубликовать в канал».\n\nСвоя кнопка: последней строкой подписи напиши\n<code>Кнопка: Открыть 1SHOT</code>\nили со ссылкой\n<code>Кнопка: Читать | https://ссылка</code>';
+async function handleMaintenanceCommand(text:string,chat:number,sender:unknown,messageId:unknown):Promise<boolean>{
+ const command=/^\/(tech_on|tech_off|tech_status|my_id)(?:@oneshotagent)?$/i.exec(text)?.[1].toLowerCase();
+ if(!command)return false;
+ if(sender!==chat||!Number.isSafeInteger(chat)||chat<=0)return true;
+ if(command==='my_id'){
+  await tg('sendMessage',{chat_id:chat,text:'Твой Telegram ID: '+chat});return true;
+ }
+ if(!isMaintenanceOwner(sender))return true;
+ let enabled: unknown;
+ try{
+  if(command==='tech_status'){
+   const [row]=await db('club_settings?id=eq.true&select=app_maintenance');
+   enabled=row?.app_maintenance;
+  }else{
+   const response=await rest('rpc/club_set_app_maintenance',{method:'POST',
+    body:JSON.stringify({p_enabled:command==='tech_on',p_actor:chat,p_message_id:messageId})});
+   if(response.ok)enabled=await response.json();
+  }
+ }catch{/* Report the failed check without exposing service credentials or response details. */}
+ const message=enabled===true?'Тех. работы включены. Гости увидят заглушку, ты можешь открыть мини-апп из Telegram.':
+  enabled===false?'Тех. работы выключены.':'Не удалось проверить или изменить режим тех. работ. Попробуй ещё раз.';
+ await tg('sendMessage',{chat_id:chat,text:message});
+ return true;
+}
 // Telegram signs every webhook call with this secret; it is derived from the bot token, never stored.
 async function secret(){
  const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('1shot-bot:'+TOKEN));
@@ -424,6 +449,7 @@ Deno.serve(async req=>{
   }
   if(!msg?.chat?.id||msg.chat.type!=='private')return ok({ok:true});
   const text=String(msg.text||'').trim();
+  if(await handleMaintenanceCommand(text,msg.chat.id,msg.from?.id,msg.message_id))return ok({ok:true});
   await seen(msg.chat.id);
   if(msg.photo?.length&&await isSmm(Number(msg.from?.id))){await postFromPhoto(msg.chat.id,msg);return ok({ok:true})}
   if(/^\/post(@\w+)?$/i.test(text)&&await isSmm(Number(msg.from?.id))){await tg('sendMessage',{chat_id:msg.chat.id,text:POST_HELP,parse_mode:'HTML'});return ok({ok:true})}
