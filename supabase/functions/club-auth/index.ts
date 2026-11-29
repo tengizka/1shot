@@ -1,3 +1,4 @@
+import {maintenanceBlocks,maintenanceEnabled,maintenanceError} from '../_shared/maintenance.ts';
 import {cors,json,db,who,sha256hex} from '../_shared/club.ts';
 import {createHash,createCipheriv,randomBytes} from 'node:crypto';
 Deno.serve(async req=>{
@@ -15,6 +16,9 @@ Deno.serve(async req=>{
    if(!['done','failed','invalid_credentials','username_taken'].includes(b.status))return json({error:'invalid_status'},400);
    // Successful authentication is written to profiles by the trusted Desk only.
    const {error}=await client.from('club_auth_requests').update({status:b.status,gizmo_user_id:b.gizmo_user_id||null,cipher:null}).eq('id',b.id).eq('worker_id',b.worker_id).eq('status','running');if(error)throw error;return json({ok:true});
+  }
+  if(b.action!=='app_logout'&&maintenanceBlocks(await maintenanceEnabled(client),b.initData)){
+   return json(maintenanceError,503);
   }
   // The app outside Telegram: sign in with the club nick and password; the app keeps its own random key.
   if(['app_login','app_status','app_logout'].includes(b.action)){

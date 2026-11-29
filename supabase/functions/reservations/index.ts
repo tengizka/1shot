@@ -1,3 +1,4 @@
+import {isMaintenanceOwner,maintenanceEnabled,maintenanceError} from '../_shared/maintenance.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.7.1';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 const headers = {'Access-Control-Allow-Origin':'*',
@@ -32,6 +33,7 @@ Deno.serve(async req=>{
     if(typeof body.host_id!=='string'||!body.host_id||body.host_id.length>100)return json({error:'Некорректный номер компьютера'},400);
     if (body.host_id.trim() === '1' || body.host_id.trim().toLowerCase() === 'ps5') return json({error:'PS5 бронируется только по телефону: +7 (495) 583-78-11'},409);
     const client=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+    if(await maintenanceEnabled(client)&&!isMaintenanceOwner(telegramId))return json(maintenanceError,503);
     // Browser-supplied identity, duration and price are deliberately ignored.
     const {data,error}=await client.rpc('reserve_club_host',{p_telegram_id:telegramId,p_host_id:body.host_id});
     if(error)return json({error:error.message,code:error.code},error.code==='P0001'?409:500);

@@ -1,3 +1,4 @@
+import {maintenanceBlocks,maintenanceEnabled,maintenanceError} from '../_shared/maintenance.ts';
 import {notifyBooked} from '../_shared/booking-notice.ts';
 import {cors,json,db,who,codeHash,publicFields} from '../_shared/club.ts';
 // Public bounded lifetime only; no worker identifiers or credentials.
@@ -15,9 +16,21 @@ Deno.serve(async req=>{
  if(req.method!=='POST')return json({error:'method_not_allowed'},405);
  try{
   const b=await req.json();const client=db();
-  if(b.action==='capabilities'){
+  let settings;
+  if(b.action==='capabilities'||b.action==='state'){
    const {data,error}=await client.from('club_settings').select('*').eq('id',true).single();
    if(error)throw error;
+   settings=data;
+  }
+  const maintenance=settings?settings.app_maintenance===true:await maintenanceEnabled(client);
+  if(maintenanceBlocks(maintenance,b.initData)){
+   if(b.action==='capabilities'||b.action==='state'){
+    return json({maintenance:true,desk:{online:false,valid_for_ms:0},enabled:false,hosts:[],bookings:[]});
+   }
+   return json(maintenanceError,503);
+  }
+  if(b.action==='capabilities'){
+   const data=settings;
    let registration=null,password_grant=null;
    if(b.registration_pending===true){
     let user:number;try{user=await who(b,client)}catch{return json({error:'Откройте приложение заново через Telegram'},403)}
@@ -27,7 +40,7 @@ Deno.serve(async req=>{
     let user:number;try{user=await who(b,client)}catch{return json({error:'Откройте приложение заново через Telegram'},403)}
     const {data:r,error:e}=await client.rpc('club_password_status',{p_user:user});if(e)throw e;password_grant=r;
    }
-   return json({password_grant,registration,registration_approval:1,enabled:!!data.enabled||data.booking_backend!=='desk'&&!!data.booking_backend,booking_backend:data.booking_backend||'desk',timezone:'Europe/Moscow',protocol:data.flow_version||1,poll_bundle:1,desk:await deskStatus(client)});
+   return json({maintenance:false,password_grant,registration,registration_approval:1,enabled:!!data.enabled||data.booking_backend!=='desk'&&!!data.booking_backend,booking_backend:data.booking_backend||'desk',timezone:'Europe/Moscow',protocol:data.flow_version||1,poll_bundle:1,desk:await deskStatus(client)});
   }
   let user:number;try{user=await who(b,client);}catch{return json({error:'Откройте приложение заново через Telegram'},403);}
   if(b.action==='native_schedule'){
@@ -71,10 +84,8 @@ Deno.serve(async req=>{
   }
   if(b.action==='state'){
    const {data,error}=await client.rpc('club_client_state',{p_user:user});if(error)throw error;
-   const {data:settings,error:settingsError}=await client.from('club_settings').select('*').eq('id',true).single();
-   if(settingsError)throw settingsError;
    const telegram=JSON.parse(new URLSearchParams(b.initData).get('user')||'{}');
-   return json({...data,booking_backend:settings.booking_backend||'desk',desk:await deskStatus(client),telegram:{first_name:telegram.first_name,last_name:telegram.last_name,photo_url:typeof telegram.photo_url==='string'&&telegram.photo_url.startsWith('https://')?telegram.photo_url:null}});
+   return json({...data,maintenance:false,booking_backend:settings.booking_backend||'desk',desk:await deskStatus(client),telegram:{first_name:telegram.first_name,last_name:telegram.last_name,photo_url:typeof telegram.photo_url==='string'&&telegram.photo_url.startsWith('https://')?telegram.photo_url:null}});
   }
   if(b.action==='food_state'){
    const {data,error}=await client.rpc('club_food_state',{p_user:user,p_menu:b.menu===true});if(error)throw error;return json(data);

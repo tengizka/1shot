@@ -16,7 +16,7 @@ window.clubV2=false;
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000),started=performance.now();
   try{
    const result=await apiFetch(`${SUPA}/club-bookings`,{method:'POST',signal:controller.signal,body:JSON.stringify({action,initData:tg?.initData||'',...data})});
-   if(['capabilities','state'].includes(action))window.deskAvailability?.accept(result.desk,started);
+   if(['capabilities','state'].includes(action))window.deskAvailability?.accept(result.desk,started,result.maintenance);
    return result;
   }catch(e){if(['capabilities','state'].includes(action))window.deskAvailability?.failure();throw e}
   finally{clearTimeout(timer)}
@@ -326,7 +326,7 @@ window.clubV2=false;
  let fetching=false;
  async function refresh(){
   if(document.hidden||fetching||!window.clubV2||!profile||!tg?.initData)return;fetching=true;
-  try{const res=await call('list');const nativeRows=native.enabled
+  try{const res=await call('list');if(res.maintenance)return;const nativeRows=native.enabled
    ? await call('native_list').then(r=>r.bookings.map(b=>({...b,native:true}))).catch(()=>state.rows.filter(b=>b.native))
    : [];
    const rows=[...(res.bookings||[]),...nativeRows];
@@ -334,14 +334,17 @@ window.clubV2=false;
   catch{/* A failed refresh never frees an owned PC in the UI. */}
   finally{fetching=false}
  }
- async function init(){try{const c=await call('capabilities');pollFailures=0;window.clubV2=!!c.enabled;native.setBackend(c.booking_backend||'desk');state.protocol=c.protocol||1;window.pollBundleReady=c.poll_bundle===1&&state.protocol>=2;$('instant-mode').hidden=state.protocol<2;if(state.protocol>=2)setupAccount();if(window.clubV2){renderHall();refresh()}}catch{pollFailures=Math.min(pollFailures+1,3)}}
+ async function init(){try{const c=await call('capabilities');pollFailures=0;if(c.maintenance)return;window.clubV2=!!c.enabled;native.setBackend(c.booking_backend||'desk');state.protocol=c.protocol||1;window.pollBundleReady=c.poll_bundle===1&&state.protocol>=2;$('instant-mode').hidden=state.protocol<2;if(state.protocol>=2)setupAccount();if(window.clubV2){renderHall();refresh()}}catch{pollFailures=Math.min(pollFailures+1,3)}}
  let pollTimer=null,polling=false;
  async function poll(){
   clearTimeout(pollTimer);
   if(polling)return;
   if(document.hidden){pollTimer=null;return;}
   polling=true;
-  try{if(!window.clubV2||!profile||!tg?.initData||!window.pollBundleReady)await init();await Promise.all([refresh(),refreshAccount(),profile?fetchHosts():Promise.resolve(),native.poll()])}finally{polling=false;}
+  try{
+   if(window.deskAvailability?.manual||!window.clubV2||!profile||!tg?.initData||!window.pollBundleReady)await init();
+   if(!window.deskAvailability?.manual)await Promise.all([refresh(),refreshAccount(),profile?fetchHosts():Promise.resolve(),native.poll()]);
+  }finally{polling=false;}
   const seconds=pollFailures?Math.min(60,20*2**pollFailures):5;
   clearTimeout(pollTimer);if(!document.hidden)pollTimer=setTimeout(poll,seconds*1000);
  }

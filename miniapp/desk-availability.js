@@ -1,4 +1,4 @@
-/* Read-only heartbeat gate. Reuses the existing poll; never changes sessions/bookings. */
+/* Guest access gate for manual maintenance and the Desk heartbeat. */
 (() => {
  const dialog=document.createElement('dialog');
  dialog.id='desk-availability';dialog.setAttribute('aria-labelledby','desk-availability-title');
@@ -12,23 +12,28 @@
  dialog.addEventListener('cancel',e=>e.preventDefault());
  const title=dialog.querySelector('h1'),copy=dialog.querySelector('#desk-availability-copy');
  title.setAttribute('aria-live','polite');
- let blocked=true,deadline=0,expiry=null,lastSample=-Infinity,reason='checking';
+ let blocked=true,manual=false,deadline=0,expiry=null,lastSample=-Infinity,reason='checking';
  function render(){
-  dialog.dataset.state=reason;
-  title.textContent=reason==='checking'?'Проверяем связь с клубом':reason==='network'?'Не удалось проверить связь':'Ведутся тех. работы';
-  copy.textContent=reason==='checking'?'Это займёт несколько секунд.':reason==='network'?'Проверьте интернет или откройте приложение заново.\nМы повторим проверку автоматически.':'Скоро вернёмся.\nПриложение откроется автоматически, когда связь восстановится.';
+  const state=manual?'manual':reason;
+  dialog.dataset.state=state;
+  title.textContent=state==='checking'?'Проверяем связь с клубом':state==='network'?'Не удалось проверить связь':'Ведутся тех. работы';
+  copy.textContent=state==='manual'?'Приложение временно закрыто. Оно откроется автоматически после окончания техработ.':
+   state==='checking'?'Это займёт несколько секунд.':state==='network'?'Проверьте интернет или откройте приложение заново.\nМы повторим проверку автоматически.':'Скоро вернёмся.\nПриложение откроется автоматически, когда связь восстановится.';
   // Keep the startup animation; gate all writes even while the splash is visible.
-  if(blocked&&!document.getElementById('splash')?.classList.contains('active')){
+  if((blocked||manual)&&!document.getElementById('splash')?.classList.contains('active')){
    if(!dialog.open){document.querySelectorAll('dialog[open]').forEach(d=>{if(d!==dialog)d.close()});dialog.showModal();}
-  }else if(!blocked&&dialog.open)dialog.close();
+  }else if(!blocked&&!manual&&dialog.open)dialog.close();
  }
  function block(next){blocked=true;reason=next;render();}
  function expire(){clearTimeout(expiry);expiry=null;deadline=0;block('maintenance');}
  window.deskAvailability={
-  get blocked(){if(!blocked&&performance.now()>=deadline)expire();return blocked;},
-  accept(desk,started){
+  get blocked(){if(!blocked&&performance.now()>=deadline)expire();return blocked||manual;},
+  get manual(){return manual;},
+  accept(desk,started,maintenance=false){
    if(started<lastSample)return;lastSample=started;
    clearTimeout(expiry);expiry=null;
+   manual=maintenance===true;
+   if(manual){deadline=0;block('maintenance');return;}
    if(!desk||typeof desk.online!=='boolean'||!Number.isFinite(desk.valid_for_ms)){
     deadline=0;block('network');return;
    }
