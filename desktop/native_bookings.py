@@ -155,6 +155,9 @@ class NativeBookings:
             })
             if isinstance(result, dict):
                 result = result.get("id")
+            # The create endpoint can serialize a valid reservation ID as a decimal string.
+            if isinstance(result, str) and re.fullmatch(r"[0-9]{1,19}", result):
+                result = int(result)
             if type(result) is not int or result <= 0:
                 raise ApiError("Gizmo: не вернул ID брони")
             reservation_id = result

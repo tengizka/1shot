@@ -51,6 +51,18 @@ class NativeBookingTests(unittest.TestCase):
         self.assertEqual(put.kwargs["params"]["Hosts[0].HostId"], 37)
         self.assertEqual(self.worker.cancel(self.job), {"status": "cancelled"})
 
+    def test_create_accepts_decimal_string_ids_from_gizmo(self):
+        for reply in ("52", {"id": "52"}):
+            with self.subTest(reply=reply):
+                self.records.clear()
+
+                def respond(method, path, **kwargs):
+                    result = self.respond(method, path, **kwargs)
+                    return reply if (method, path) == ("PUT", "reservations") else result
+
+                self.gizmo.request.side_effect = respond
+                self.assertEqual(self.worker.create(self.job), {"status": "confirmed", "gizmo_id": 52})
+
     def test_moscow_wall_time_matches_explicit_utc(self):
         from desktop.native_bookings import gizmo_timestamp
         self.assertEqual(gizmo_timestamp("2026-11-29T17:00:00"),
