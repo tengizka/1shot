@@ -1,8 +1,8 @@
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import Mock
 
-from desktop.native_bookings import NativeBookings, utcnow
+from desktop.native_bookings import GIZMO_TIMEZONE, NativeBookings, utcnow
 from desktop.services import ApiError, LegacyBridge
 
 
@@ -16,7 +16,8 @@ class NativeBookingTests(unittest.TestCase):
         }
         self.row = {
             "id": 52, "note": "1SHOT app request=abc", "userId": 88, "hosts": [{"hostId": 37}],
-            "users": [{"userId": 88}], "status": 0, "date": start.isoformat(), "endDate": end.isoformat(),
+            "users": [{"userId": 88}], "status": 0, "date": start.astimezone(GIZMO_TIMEZONE).replace(tzinfo=None).isoformat(),
+            "endDate": end.astimezone(GIZMO_TIMEZONE).replace(tzinfo=None).isoformat(),
         }
         self.gizmo = Mock()
         self.gizmo.hosts.return_value = [{"id": 37, "number": 105, "state": 0}]
@@ -46,8 +47,16 @@ class NativeBookingTests(unittest.TestCase):
         self.assertEqual(self.worker.create(self.job), {"status": "confirmed", "gizmo_id": 52})
         put = next(call for call in self.gizmo.request.call_args_list if call.args == ("PUT", "reservations"))
         self.assertEqual(put.kwargs["params"]["Duration"], 120)
+        self.assertEqual(put.kwargs["params"]["Date"], self.row["date"])
         self.assertEqual(put.kwargs["params"]["Hosts[0].HostId"], 37)
         self.assertEqual(self.worker.cancel(self.job), {"status": "cancelled"})
+
+    def test_moscow_wall_time_matches_explicit_utc(self):
+        from desktop.native_bookings import gizmo_timestamp
+        self.assertEqual(gizmo_timestamp("2026-11-29T17:00:00"),
+                         datetime.fromisoformat("2026-11-29T14:00:00+00:00"))
+        self.assertEqual(gizmo_timestamp("2026-11-29T14:00:00Z"),
+                         gizmo_timestamp("2026-11-29T17:00:00"))
 
     def test_new_manual_booking_blocks_before_put_and_hides_personal_data(self):
         self.records.append(dict(self.row, id=70, userId=77, note="confidential", contactPhone="secret"))

@@ -6,13 +6,21 @@ from datetime import datetime, timedelta, timezone
 from .services import ApiError
 
 
+# The club uses Moscow wall time in Gizmo Manager and in offset-free reservation fields.
+GIZMO_TIMEZONE = timezone(timedelta(hours=3), "Europe/Moscow")
+
+
 def utcnow():
     return datetime.now(timezone.utc)
 
 
-def timestamp(value):
+def timestamp(value, default_zone=timezone.utc):
     when = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+    return when if when.tzinfo else when.replace(tzinfo=default_zone)
+
+
+def gizmo_timestamp(value):
+    return timestamp(value, GIZMO_TIMEZONE)
 
 
 def overlaps(start, end, other_start, other_end):
@@ -88,7 +96,7 @@ class NativeBookings:
         intervals = []
         reservations = self.active_reservations()
         for row in reservations:
-            start, end = timestamp(row["date"]), timestamp(row["endDate"])
+            start, end = gizmo_timestamp(row["date"]), gizmo_timestamp(row["endDate"])
             if end <= observed_at:
                 continue
             if end <= start or not row.get("hosts"):
@@ -117,7 +125,7 @@ class NativeBookings:
                 and row.get("userId") == job["gizmo_user_id"]
                 and row.get("hosts") is not None
                 and [int(seat["hostId"]) for seat in row["hosts"]] == [host_id]
-                and timestamp(row["date"]) == start and timestamp(row["endDate"]) == end)
+                and gizmo_timestamp(row["date"]) == start and gizmo_timestamp(row["endDate"]) == end)
 
     def create(self, job):
         started, end = timestamp(job["starts_at"]), timestamp(job["ends_at"])
@@ -134,7 +142,7 @@ class NativeBookings:
         host_id = hosts[number]
         if any(r["host_id"] == number and overlaps(started, end, timestamp(r["starts_at"]), timestamp(r["ends_at"]))
                for r in snapshot["reservations"]) or any(
-                   user in linked_users(r) and overlaps(started, end, timestamp(r["date"]), timestamp(r["endDate"]))
+                   user in linked_users(r) and overlaps(started, end, gizmo_timestamp(r["date"]), gizmo_timestamp(r["endDate"]))
                    for r in reservations):
             return {"status": "failed", "message": "Интервал уже занят. Выберите другой ПК или время"}
 
@@ -142,7 +150,7 @@ class NativeBookings:
         reservation_id = None
         try:
             result = self.gizmo.request("PUT", "reservations", params={
-                "Date": started.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+                "Date": started.astimezone(GIZMO_TIMEZONE).replace(tzinfo=None).isoformat(timespec="seconds"),
                 "Duration": int((end - started).total_seconds()) // self.unit_seconds,
                 "UserId": user, "Hosts[0].HostId": host_id,
                 "Note": "1SHOT app request=" + job["id"],
@@ -162,7 +170,7 @@ class NativeBookings:
             _, _, current = self.observe()
             if any(r["id"] != reservation_id and (
                     host_id in [int(h["hostId"]) for h in r.get("hosts") or []] or user in linked_users(r))
-                   and overlaps(started, end, timestamp(r["date"]), timestamp(r["endDate"])) for r in current):
+                   and overlaps(started, end, gizmo_timestamp(r["date"]), gizmo_timestamp(r["endDate"])) for r in current):
                 raise ApiError("Gizmo: при сверке найдена пересекающаяся бронь")
             return {"status": "confirmed", "gizmo_id": reservation_id}
         except Exception as error:
