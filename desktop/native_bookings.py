@@ -49,21 +49,23 @@ class NativeBookings:
         return self.cloud.desk("native_bookings", operation=operation, data=data)
 
     def active_reservations(self):
-        rows = {}
-        for _ in range(30):
-            page = self.gizmo.request("GET", "reservations", params={
-                "Status": self.active_status, "Skip": len(rows), "Take": 100,
+        # Gizmo applies LINQ Skip to an unordered query. Even Skip=0 fails on the club server.
+        limit = 3000
+        try:
+            rows = self.gizmo.request("GET", "reservations", params={
+                "Status": self.active_status, "Take": limit,
             })
-            if not isinstance(page, list) or len(page) > 100:
-                raise ApiError("Gizmo: неверный список броней")
-            for row in page:
-                if row.get("status") != self.active_status or not row.get("id") or row["id"] in rows:
-                    raise ApiError("Gizmo: список броней изменился или фильтр не поддерживается")
-                rows[row["id"]] = row
-            # Keep paging until empty, including installations with a lower server page size.
-            if not page:
-                return list(rows.values())
-        raise ApiError("Gizmo: слишком много активных броней для полной сверки")
+        except ApiError as error:
+            raise ApiError(f"GET /reservations: {error}") from error
+        if not isinstance(rows, list) or len(rows) >= limit:
+            raise ApiError("Gizmo: список броней неполный или некорректный")
+        ids = set()
+        for row in rows:
+            if (not isinstance(row, dict) or row.get("status") != self.active_status
+                    or type(row.get("id")) is not int or row["id"] <= 0 or row["id"] in ids):
+                raise ApiError("Gizmo: список броней некорректный или фильтр не поддерживается")
+            ids.add(row["id"])
+        return rows
 
     def observe(self):
         observed_at = utcnow()

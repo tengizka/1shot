@@ -29,7 +29,8 @@ class NativeBookingTests(unittest.TestCase):
 
     def respond(self, method, path, **kwargs):
         if method == "GET" and path == "reservations":
-            return self.records[kwargs["params"]["Skip"]:]
+            self.assertEqual(kwargs["params"], {"Status": 0, "Take": 3000})
+            return self.records[:]
         if method == "PUT" and path == "reservations":
             self.records.append(self.row)
             return self.row["id"]
@@ -125,7 +126,14 @@ class NativeBookingTests(unittest.TestCase):
         self.assertEqual(mutations, [("PUT", "reservations")])
 
     def test_truncated_calendar_cannot_be_treated_as_empty(self):
-        self.gizmo.request.return_value = [self.row]
         self.gizmo.request.side_effect = None
+        self.gizmo.request.return_value = [dict(self.row, id=i+1) for i in range(3000)]
         with self.assertRaisesRegex(ApiError, "список броней"):
             self.worker.observe()
+
+    def test_calendar_rejects_duplicate_or_inactive_reservations(self):
+        for rows in ([self.row, self.row], [dict(self.row, status=1)]):
+            with self.subTest(rows=rows):
+                self.records[:] = rows
+                with self.assertRaisesRegex(ApiError, "список броней"):
+                    self.worker.observe()
