@@ -236,7 +236,7 @@ function hall(s){
    badge.setAttribute('aria-hidden','true');btn.append(badge);
   }else if(!upcoming)badge?.remove();
   if(upcoming)setDeskText(badge,'В '+gizmoClock.format(upcoming));
-  const upcomingLabel=upcoming?' · Бронь с '+gizmoTime.format(upcoming):'';
+  const upcomingLabel=upcoming?' · Бронь с '+gizmoDate.format(upcoming)+' '+gizmoClock.format(upcoming)+' МСК':'';
   const title=hostName(id)+': '+HOST_LABELS[status]+(held?' · Бронь: '+who:reservation?' · Бронь из мини-приложения · '+(reservation.username||reservation.guest_name||'Гость'):'')+(queued?' · Очередь: '+queued.username:'')+upcomingLabel;
   if(btn.getAttribute('aria-label')!==title){btn.setAttribute('aria-label',title);if(held)btn.removeAttribute('title');else btn.title=title}
   // Queue from the app: an hourglass on the tile; the hover names who waits. The PC goes to them 3 minutes after it frees.
