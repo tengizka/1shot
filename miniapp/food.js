@@ -103,10 +103,8 @@
    wait.innerHTML='<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 16h24l-3 26H15Z"/><path d="M10 16h28M24 16V8h8"/></svg>';
    frag.append(wait);return frag;
   }
-  // Until Desk at the club has sent the menu, keep the old "soon" card instead of an empty list.
-  if(!state.menu.length){frag.append(el('span','smm-tag','Скоро'),el('h2','smm-title food-soon-title','Еда\nи напитки'),el('p','smm-text','Здесь появится меню бара клуба.'));return frag}
   const rent=state.section==='rent',list=state.menu.filter(m=>!isPack(m)&&isRent(m)===rent);
-  if(rent&&!list.length){frag.append(el('span','smm-tag','Аренда'),el('h2','smm-title food-soon-title','Всё\nна руках'),el('p','smm-text','Вещи появятся здесь, как только их вернут.'));return frag}
+  if(!list.length){frag.append(el('p','food-empty',rent?'Нет свободных вещей':'Меню пока недоступно'));return frag}
   const groups=[...new Set(list.map(m=>m.group))];
   if(!groups.includes(state.group))state.group=groups[0];
   if(!rent&&groups.length>1){
@@ -167,7 +165,7 @@
   const frag=document.createDocumentFragment();const o=active();if(o)frag.append(orderCard(o));
   if(!state.menu){const wait=el('div','food-loading');wait.setAttribute('role','status');wait.innerHTML='<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 16h24l-3 26H15Z"/><path d="M10 16h28M24 16V8h8"/></svg>';frag.append(wait);return frag}
   const packs=state.menu.filter(isPack);
-  if(!packs.length){frag.append(el('span','smm-tag','Скоро'),el('h2','smm-title food-soon-title','Пакеты\nчасов'),el('p','smm-text','Пакеты появятся здесь, как только клуб их добавит.'));return frag}
+  if(!packs.length){frag.append(el('p','food-empty','Нет доступных пакетов'));return frag}
   for(const [g,label] of PACKS){
    const list=packs.filter(m=>String(m.group).trim().toLowerCase()===g);if(!list.length)continue;
    frag.append(el('p','pack-section pack-'+g,label));
