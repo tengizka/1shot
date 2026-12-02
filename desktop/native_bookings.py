@@ -1,6 +1,7 @@
 """Read Gizmo's reservation calendar and process native booking jobs on the club network."""
 
 import re
+import time
 from datetime import datetime, timedelta, timezone
 
 from .services import ApiError
@@ -44,6 +45,7 @@ class NativeBookings:
         self.outcome = None
         self.calendar = []
         self.calendar_at = None
+        self.guest_names = {}
 
     def server(self, operation, **data):
         return self.cloud.desk("native_bookings", operation=operation, data=data)
@@ -215,6 +217,7 @@ class NativeBookings:
         sources = {row["id"]: row for row in reservations}
         self.calendar = [
             {**item, "account_id": sources[item["gizmo_id"]].get("userId"),
+             "guest_name": self.guest_names.get(sources[item["gizmo_id"]].get("userId"), ("", 0))[0],
              "from_app": str(sources[item["gizmo_id"]].get("note") or "").startswith("1SHOT app request=")}
             for item in schedule["reservations"]
         ]
@@ -245,11 +248,34 @@ class NativeBookings:
             self.error = "Заявка Gizmo требует ручной сверки"
         self.outcome = None
 
+    def refresh_guest_name(self):
+        # Resolve one account per cycle, after calendar sync and booking processing.
+        accounts = dict.fromkeys(item["account_id"] for item in self.calendar
+                                 if type(item["account_id"]) is int and item["account_id"] > 0)
+        self.guest_names = {uid: value for uid, value in self.guest_names.items() if uid in accounts}
+        now = time.monotonic()
+        for uid in accounts:
+            if self.guest_names.get(uid, ("", 0))[1] > now:
+                continue
+            try:
+                user = self.gizmo.user(uid)
+                name = " ".join(str(user.get(key) or "").strip() for key in ("firstName", "lastName")).strip()
+                name = (name or str(user.get("username") or "").strip())[:120]
+            except ApiError:
+                name = ""
+            previous = self.guest_names.get(uid, ("", 0))[0]
+            self.guest_names[uid] = (name or previous, now + (300 if name else 30))
+            for item in self.calendar:
+                if item["account_id"] == uid:
+                    item["guest_name"] = name or previous
+            break
+
     def loop(self, stop, online):
         while not stop.wait(5):
             if not online():
                 continue
             try:
                 self.tick()
+                self.refresh_guest_name()
             except Exception as error:
                 self.error = str(error)[:160]

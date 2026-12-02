@@ -131,6 +131,22 @@ class NativeBookingTests(unittest.TestCase):
         with self.assertRaisesRegex(ApiError, "список броней"):
             self.worker.observe()
 
+    def test_desk_guest_name_is_cached_and_never_sent_with_schedule(self):
+        self.records.append(self.row)
+        self.gizmo.user.return_value = {"firstName": "Анна", "lastName": "Иванова", "username": "anna"}
+        state = {"review_count": 0, "changed": []}
+        self.worker.server = Mock(side_effect=lambda op, **kw: {
+            "mode": {"enabled": True}, "sync": state, "claim": {},
+        }[op])
+        self.worker.tick()
+        self.worker.refresh_guest_name()
+        self.assertEqual(self.worker.calendar[0]["guest_name"], "Анна Иванова")
+        self.worker.tick()
+        self.worker.refresh_guest_name()
+        self.gizmo.user.assert_called_once_with(88)
+        payload = self.worker.server.call_args_list[-2].kwargs
+        self.assertEqual(set(payload["reservations"][0]), {"gizmo_id", "host_id", "starts_at", "ends_at"})
+
     def test_calendar_rejects_duplicate_or_inactive_reservations(self):
         for rows in ([self.row, self.row], [dict(self.row, status=1)]):
             with self.subTest(rows=rows):

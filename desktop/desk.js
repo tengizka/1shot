@@ -114,7 +114,8 @@ function makeGroup(key){
  })};
  return box;
 }
-const gizmoTime=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+const gizmoDate=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short'});
+const gizmoClock=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'});
 function gizmoBookings(s){
  const now=Date.now();
  return (s.gizmo_bookings||[]).filter(b=>Date.parse(b.ends_at)>now).sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at));
@@ -122,12 +123,19 @@ function gizmoBookings(s){
 function gizmoCard(b,stale){
  const card=document.createElement('article');
  card.className='card gizmo-reservation';card.dataset.bookingId='gizmo-'+b.gizmo_id+'-'+b.host_id;card.booking=b;
- const add=(tag,cls,text)=>{const node=document.createElement(tag);node.className=cls;node.textContent=text;card.append(node)};
- add('h3','',hostName(b.host_id));
- add('p','time',gizmoTime.format(new Date(b.starts_at))+' → '+gizmoTime.format(new Date(b.ends_at))+' МСК');
- add('p','',b.from_app?'Из мини-аппа':'Из Gizmo Manager');
- if(b.account_id)add('p','','Аккаунт Gizmo № '+b.account_id);
- add('p','',stale?'Расписание не обновлено':'Бронь Gizmo № '+b.gizmo_id);
+ const add=(parent,tag,cls,value)=>{const node=document.createElement(tag);node.className=cls;node.textContent=value;parent.append(node);return node};
+ const header=add(card,'div','native-card-head','');
+ add(header,'span','native-card-pc',hostName(b.host_id));
+ add(header,'span','native-card-source'+(b.from_app?' from-app':''),b.from_app?'Мини-апп':'Gizmo Manager');
+ add(card,'h3','native-card-name',b.guest_name||(b.account_id?'Гость № '+b.account_id:'Гость без имени'));
+ const start=new Date(b.starts_at),end=new Date(b.ends_at),startDate=gizmoDate.format(start),endDate=gizmoDate.format(end);
+ const timing=add(card,'div','native-card-timing','');
+ const range=startDate===endDate
+  ? gizmoClock.format(start)+' – '+gizmoClock.format(end)
+  : startDate+' '+gizmoClock.format(start)+' – '+endDate+' '+gizmoClock.format(end);
+ add(timing,'strong','native-card-hours',range);
+ add(timing,'span','native-card-day',(startDate===endDate?startDate+' · ':'')+'МСК');
+ add(card,'p',stale?'native-card-meta is-stale':'native-card-meta',stale?'Расписание не обновлено':'Бронь № '+b.gizmo_id);
  return card;
 }
 function bookings(s){

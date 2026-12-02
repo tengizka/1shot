@@ -1,6 +1,6 @@
 """Single source of desktop release identity (also used by Windows resources)."""
-VERSION = '4.2.7'
-VERSION_INFO = (4, 2, 7, 0)
+VERSION = '4.2.8'
+VERSION_INFO = (4, 2, 8, 0)
 AUTHOR = 'made tengizka'
 APP_TITLE = f'1SHOT / CLUB DESK · v{VERSION}'
 APP_ID = 'tengizka.1shot.ClubDesk'
