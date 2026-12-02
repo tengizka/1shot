@@ -1,5 +1,5 @@
 /* The native calendar uses absolute UTC instants and displays all times in Moscow. */
-window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSeat, isBusy, setBusy}) => {
+window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSeat, startInstant, isBusy, setBusy}) => {
  const $ = id => document.getElementById(id);
  const minute = 60000, slot = 30 * minute, day = 24 * 60 * minute;
  const msk = new Intl.DateTimeFormat('ru-RU', {timeZone:'Europe/Moscow', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
@@ -18,6 +18,7 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
    <span id="gizmo-clock">МСК</span>
   </header>
   <p id="gizmo-info" class="club-note" role="status"></p>
+  <button type="button" id="gizmo-instant" hidden>Войти сейчас</button>
   <div class="gizmo-times" id="gizmo-times">
    <fieldset id="gizmo-from"><legend>С <output id="gizmo-from-value"></output></legend><div class="gizmo-slots" id="gizmo-start" role="group" aria-label="Начало брони"></div></fieldset>
    <fieldset id="gizmo-until" disabled><legend>До <output id="gizmo-until-value"></output></legend><div class="gizmo-slots" id="gizmo-end" role="group" aria-label="Конец брони"></div></fieldset>
@@ -39,7 +40,7 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
  filter.onclick = () => startPicking(null);
 
  let backend = 'desk', seat = null, start = 0, end = 0, selected = null;
- let sample = null, pending = null, request = null;
+ let sample = null, pending = null, request = null, instantRequest = null;
  const today = () => sample ? sample.server + performance.now() - sample.received : Date.now();
  const fresh = () => sample && sample.expires > performance.now();
  const valid = (from, to) => from%slot===0 && to%slot===0 && from > today() + minute && from <= today() + day && to >= from + 30 * minute && to <= from + 360 * minute;
@@ -58,6 +59,9 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
   if (bookings(id).some(r => matches(r, from, to))) return 'reserved';
   return 'free';
  }
+
+ const canEnter = () => backend==='gizmo' && !!seat && fresh() && sample.instantLogin &&
+  availability(seat, today(), today()+60*minute)==='free';
 
  function paint() {
   filter.hidden = backend === 'desk';
@@ -93,6 +97,8 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
   if (canShorten) $('gizmo-shorten').textContent = 'До ' + display(slotFloor(ms(clash.starts_at))) + ' на этом ПК';
   $('gizmo-other').hidden = !seat || !valid(start,end) || !fresh() || status==='free' || backend!=='gizmo';
   $('gizmo-reset').hidden = !!seat || !selected;
+  $('gizmo-instant').hidden = !canEnter();
+  $('gizmo-instant').disabled = isBusy();
   const submit = $('gizmo-submit');
   $('gizmo-times').hidden = fresh() && occupied;
   submit.hidden = fresh() && occupied;
@@ -167,7 +173,8 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
    }
    for (const rows of intervals.values()) rows.sort((a,b)=>ms(a.starts_at)-ms(b.starts_at));
    sample = {server:server + received - sent, received, expires:sent + Math.min(30000,data.valid_for_ms),
-    intervals, hosts:new Map(data.hosts.map(h=>[h.host_id,h]))};
+    intervals, hosts:new Map(data.hosts.map(h=>[h.host_id,h])),
+    instantLogin:data.instant_login===true};
   }).catch(()=>{sample=null}).finally(()=>{
    pending=null;
    if (backend==='gizmo' && !container.hidden) setOptions();
@@ -226,6 +233,22 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
  };
  $('gizmo-other').onclick = showMap;
  $('gizmo-reset').onclick = () => {selected=null;sheet.close();paint();renderHall()};
+ $('gizmo-instant').onclick = async () => {
+  if (isBusy() || !canEnter()) return;
+  const id = seat, key = JSON.stringify([profile.gizmo_user_id,id]);
+  if (instantRequest?.key!==key) instantRequest={key,id:crypto.randomUUID()};
+  setBusy(true);paint();$('club-error').textContent='';
+  try {
+   await call('create_v2',{for_friend:false,host_id:id,mode:'instant',
+    duration_kind:'hour',client_request_id:instantRequest.id});
+   instantRequest=null;
+   await refresh();
+   startInstant(id);
+  } catch (error) {
+   if (sheet.open) $('club-error').textContent=clubText(error.message)||'Не удалось войти на ПК';
+   await updateSchedule();
+  } finally {setBusy(false);paint()}
+ };
  $('gizmo-submit').onclick = async () => {
   if (isBusy() || backend!=='gizmo') return;
   if (!fresh()) {await updateSchedule();return}

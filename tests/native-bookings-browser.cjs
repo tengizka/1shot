@@ -15,7 +15,7 @@ const assert=require('node:assert/strict');
   const chosen=id=>page.locator(`#gizmo-${id} button[aria-pressed=true]`);
   const hosts=[{host_id:'104',status:'free'},{host_id:'105',status:'free'},{host_id:'106',status:'busy',free_at:at(0.5)}];
   const reservations=[{host_id:'105',starts_at:at(2),ends_at:at(4)}];
-  let rows=[],creates=[],scheduleReady=true;
+  let rows=[],creates=[],instantStarts=[],scheduleReady=true;
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{
@@ -40,7 +40,8 @@ const assert=require('node:assert/strict');
    switch(body.action){
     case 'capabilities':return route.fulfill({json:bookingBackend});
     case 'state':return route.fulfill({json:{...bookingBackend,hosts:live,bookings:[]}});
-    case 'native_schedule':return route.fulfill({json:{ready:scheduleReady,server_time:at(0),valid_for_ms:30000,hosts,reservations}});
+    case 'native_schedule':return route.fulfill({json:{ready:scheduleReady,instant_login:true,server_time:at(0),valid_for_ms:30000,hosts,reservations}});
+    case 'create_v2':instantStarts.push(body);return route.fulfill({status:201,json:{booking_id:'quick-entry'}});
     case 'native_list':return route.fulfill({json:{bookings:rows}});
     case 'native_create':
      creates.push(body);rows=[{...body,status:'queued'}];return route.fulfill({status:202,json:{id:body.id,status:'queued'}});
@@ -79,6 +80,7 @@ const assert=require('node:assert/strict');
   await page.locator('[data-hid="106"]').click();
   await page.locator('#occupied-dialog[open] .occupied-art svg').waitFor();
   assert.equal(await page.locator('#gizmo-submit').isHidden(),true);
+  assert.equal(await page.locator('#gizmo-instant').isHidden(),true);
   assert.equal(creates.length,0);
   await page.locator('#occupied-dialog .btn-main').click();
   await page.locator('[data-hid="104"]').click();
@@ -101,6 +103,13 @@ const assert=require('node:assert/strict');
   await choice('end',9.5).click();
   assert.match(await chosen('start').textContent(),/23:30.*27/);
   assert.match(await chosen('end').textContent(),/01:30.*28/);
+  await page.locator('#club-close').click();
+  await page.locator('[data-hid="104"]').click();
+  await page.locator('#gizmo-instant').click();
+  assert.equal(instantStarts.length,1);
+  assert.equal(instantStarts[0].host_id,'104');
+  assert.equal(instantStarts[0].mode,'instant');
+  assert.equal(instantStarts[0].for_friend,false);
   assert.deepEqual(errors,[]);
   console.log('Native booking PASS: explicit from/to, midnight, busy PC excluded, manual reservation, shortening and stale calendar.');
  } finally {await browser.close()}

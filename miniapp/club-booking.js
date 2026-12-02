@@ -350,6 +350,7 @@ window.clubV2=false;
  }
  const native=window.createNativeBooking({sheet,call,open,refresh,
   describeSeat:id=>ROOMS[roomOf(id)]||ROOMS.std,
+  startInstant:host=>{state.host=host;startConnecting(host);fetchHosts()},
   showMine:booking=>{
    if(!state.rows.some(row=>row.id===booking.id))state.rows.push({...booking,native:true});
    state.host=booking.host_id;showMine();renderBar();

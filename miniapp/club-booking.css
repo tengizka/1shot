@@ -80,3 +80,8 @@ input,textarea,[contenteditable="true"]{-webkit-user-select:text;user-select:tex
 #gizmo-conflict {color:#ffd2df;font-size:10px;line-height:1.6;margin:0 0 8px}
 #gizmo-submit {background:#a3ff10;color:#141a07;font-weight:700;border-radius:10px}
 #gizmo-submit:disabled {background:#26361c;color:#b6cba8;box-shadow:none}
+#gizmo-instant {
+  border:1px solid #a3ff10;border-radius:10px;background:#1f310c;
+  color:#c6ff87;font-weight:700;
+}
+#gizmo-instant:disabled {opacity:.72}
