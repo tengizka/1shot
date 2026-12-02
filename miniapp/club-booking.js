@@ -349,6 +349,7 @@ window.clubV2=false;
   clearTimeout(pollTimer);if(!document.hidden)pollTimer=setTimeout(poll,seconds*1000);
  }
  const native=window.createNativeBooking({sheet,call,open,refresh,
+  describeSeat:id=>ROOMS[roomOf(id)]||ROOMS.std,
   showMine:booking=>{
    if(!state.rows.some(row=>row.id===booking.id))state.rows.push({...booking,native:true});
    state.host=booking.host_id;showMine();renderBar();

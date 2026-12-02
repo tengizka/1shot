@@ -1,5 +1,5 @@
 /* The native calendar uses absolute UTC instants and displays all times in Moscow. */
-window.createNativeBooking = ({sheet, call, open, refresh, showMine, isBusy, setBusy}) => {
+window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSeat, isBusy, setBusy}) => {
  const $ = id => document.getElementById(id);
  const minute = 60000, slot = 30 * minute, day = 24 * 60 * minute;
  const msk = new Intl.DateTimeFormat('ru-RU', {timeZone:'Europe/Moscow', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
@@ -13,12 +13,15 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, isBusy, set
  container.id = 'gizmo-booking';
  container.hidden = true;
  container.innerHTML = `
-  <h2 id="gizmo-seat"></h2>
-  <p id="gizmo-clock" class="club-note">Время московское</p>
+  <header class="gizmo-card-head">
+   <div><p id="gizmo-room" hidden></p><h2 id="gizmo-seat"></h2><p id="gizmo-specs" hidden></p></div>
+   <span id="gizmo-clock">МСК</span>
+  </header>
   <p id="gizmo-info" class="club-note" role="status"></p>
   <div class="gizmo-times" id="gizmo-times">
-   <fieldset id="gizmo-from"><legend>С</legend><div class="gizmo-slots" id="gizmo-start" role="group" aria-label="Начало брони"></div></fieldset>
-   <fieldset id="gizmo-until" disabled><legend>До</legend><div class="gizmo-slots" id="gizmo-end" role="group" aria-label="Конец брони"></div></fieldset>
+   <fieldset id="gizmo-from"><legend>С <output id="gizmo-from-value"></output></legend><div class="gizmo-slots" id="gizmo-start" role="group" aria-label="Начало брони"></div></fieldset>
+   <fieldset id="gizmo-until" disabled><legend>До <output id="gizmo-until-value"></output></legend><div class="gizmo-slots" id="gizmo-end" role="group" aria-label="Конец брони"></div></fieldset>
+   <p class="gizmo-key" id="gizmo-key" hidden>Занято</p>
   </div>
   <p id="gizmo-conflict" role="status"></p>
   <button type="button" id="gizmo-shorten" class="club-cancel" hidden></button>
@@ -44,7 +47,7 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, isBusy, set
  const intervals = id => (sample?.intervals.get(id) || []);
  const bookings = id => intervals(id).filter(r => ms(r.ends_at) > today());
  const fmtRange = (from, to) => display(from) + ' → ' + display(to);
- const playing = id => sample?.hosts.get(id)?.status === 'busy' ||
+ const playing = id => fresh() && sample.hosts.get(id)?.status === 'busy' ||
   liveHostStatus(hostsData[id]) === 'busy';
 
  function availability(id, from, to) {
@@ -60,6 +63,7 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, isBusy, set
   filter.hidden = backend === 'desk';
   filter.textContent = selected && valid(...selected) ? fmtRange(...selected) + ' · МСК' : 'Выбрать время';
   if (container.hidden) return;
+  paintSlots();
   const h = fresh() && sample.hosts.get(seat);
   const occupied = !!seat && playing(seat);
   const next = fresh() && bookings(seat)[0];
@@ -99,28 +103,49 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, isBusy, set
  }
 
  function paintSlots() {
-  for (const [id,choice] of [['gizmo-start',start],['gizmo-end',end]]) {
+  const hasSchedule = fresh();
+  const occupiedIntervals = hasSchedule && seat ? bookings(seat) : [];
+  const freeHosts = hasSchedule && !seat ? [...sample.hosts]
+   .filter(([id, host]) => host.status === 'free' && !playing(id))
+   .map(([id]) => bookings(id)) : [];
+  let blockedSlots = false;
+  for (const [id, choice] of [['gizmo-start',start],['gizmo-end',end]]) {
+   const isStart = id === 'gizmo-start';
+   $(isStart ? 'gizmo-from-value' : 'gizmo-until-value').textContent = choice ? clock.format(choice) : '';
    for (const button of $(id).querySelectorAll('button[data-time]')) {
-    button.setAttribute('aria-pressed',String(Number(button.dataset.time)===choice));
+    const time = Number(button.dataset.time);
+    const from = isStart ? time : start, to = isStart ? time + slot : time;
+    const overlaps = rows => rows.some(r => matches(r, from, to));
+    const blocked = hasSchedule && (seat ? overlaps(occupiedIntervals) :
+     freeHosts.length > 0 && freeHosts.every(overlaps));
+    const chosen = time === choice;
+    blockedSlots ||= blocked;
+    button.classList.toggle('is-taken', blocked);
+    button.classList.toggle('in-range', isStart && start < time && time < end && !blocked);
+    button.setAttribute('aria-pressed', String(chosen));
+    button.setAttribute('aria-label', display(time) + (blocked ? ', занято' : ''));
    }
   }
+  $('gizmo-key').hidden = !blockedSlots;
  }
 
  function setOptions() {
   const now=today();
   const options = (el,first,last,empty) => {
-   let html='';
+   const key = first + ':' + last;
+   if (el.dataset.options === key) return;
+   el.dataset.options = key;
+   const groups = new Map();
    for (let t=first; t && t<=last; t+=slot) {
-    html+=`<button type="button" data-time="${t}" aria-pressed="false"><b>${clock.format(t)}</b><small>${date.format(t)}</small></button>`;
+    const label = date.format(t);
+    groups.set(label, (groups.get(label) || '') +
+     `<button type="button" data-time="${t}" aria-pressed="false"><b>${clock.format(t)}</b><small class="sr-repair">${label}</small></button>`);
    }
-   if (el.dataset.options!==html) {
-    el.dataset.options=html;
-    el.innerHTML=html || '<p class="club-note">'+empty+'</p>';
-   }
+   el.innerHTML = [...groups].map(([label, slots]) => `<p class="gizmo-date">${label}</p><div class="gizmo-grid">${slots}</div>`).join('') ||
+    '<p class="club-note">'+empty+'</p>';
   };
   options($('gizmo-start'),slotCeil(now+2*minute),now+day,'Время недоступно');
   options($('gizmo-end'),start ? start+slot : 0,start+360*minute,'Сначала выберите начало');
-  paintSlots();
  }
 
  async function updateSchedule() {
@@ -145,7 +170,7 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, isBusy, set
     intervals, hosts:new Map(data.hosts.map(h=>[h.host_id,h]))};
   }).catch(()=>{sample=null}).finally(()=>{
    pending=null;
-   if (backend==='gizmo' && !container.hidden && !valid(start,end)) setOptions();
+   if (backend==='gizmo' && !container.hidden) setOptions();
    paint();
    renderHall();
   });
@@ -161,10 +186,15 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, isBusy, set
   $('club-create').hidden = $('club-mine').hidden = true;
   $('club-pc').textContent = 'БРОНЬ';
   $('club-error').textContent = '';
+  const [room, specs] = id ? describeSeat(id) : ['', ''];
   $('gizmo-seat').textContent = id ? hostName(id) : 'Когда играем?';
+  $('gizmo-room').hidden = $('gizmo-specs').hidden = !id;
+  $('gizmo-room').textContent = room;
+  $('gizmo-specs').textContent = specs;
   container.hidden = false;
   setOptions();
   open(id && document.querySelector(`#floor-map [data-hid="${CSS.escape(id)}"]`));
+  if (start) $('gizmo-start').querySelector('[data-time="'+start+'"]')?.scrollIntoView({block:'nearest'});
   paint();
   updateSchedule();
  }
@@ -179,7 +209,7 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, isBusy, set
   const button=e.target.closest('button[data-time]');
   if (!button || !start || isBusy()) return;
   end=Number(button.dataset.time);
-  window.haptic?.('select');paintSlots();paint();
+  window.haptic?.('select');paint();
  };
  $('gizmo-shorten').onclick = () => {
   const clash = bookings(seat).find(r=>matches(r,start,end));
@@ -232,6 +262,7 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, isBusy, set
   },
   get enabled() {return backend!=='desk'},
   get filtered() {return !!selected && valid(...selected)},
+  isPlaying(id) {return playing(id)},
   canFindAnother(from,to) {return backend==='gizmo' && valid(slotCeil(ms(from)),slotFloor(ms(to)))},
   findAnother(from,to) {
    [start,end]=[slotCeil(ms(from)),slotFloor(ms(to))];
