@@ -580,7 +580,7 @@
 .session-hero {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:8px;min-height:120px;padding:12px 14px;background:#141611;border-radius:16px}
 .session-live {display:flex;align-items:center;gap:7px;margin:0 0 8px;color:var(--smm-lime);font:700 11px Unbounded,sans-serif}
 .session-live::before {content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
-#session-screen .session-host {margin:0;font:700 clamp(29px,9vw,54px)/1 var(--smm-display);overflow-wrap:anywhere}
+#session-screen .session-host {margin:0;font:700 clamp(23px,7vw,46px)/1 var(--smm-display);white-space:nowrap}
 .session-scene {display:block;width:100%;max-height:135px}
 .session-scene .ms-head{fill:#fff;stroke:#fff;stroke-width:.12}
 .session-scene .ms-tilt{transform-box:fill-box;transform-origin:50% 100%;animation:ms-tilt 6s ease-in-out infinite}
@@ -619,6 +619,8 @@
 #session-screen .session-quick-row button {background:#202716}
 #session-screen :is(.session-quick-row,.session-actions) svg {flex:0 0 20px;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2}
 #session-screen .session-quick-row svg {color:var(--smm-lime)}
+#session-screen .btn-lock-pc {background:#202020!important;color:#fff!important}
+#app.session-mode #booking-bar {display:none}
 #session-screen .btn-logout-pc {color:#ff8c91!important;background:#321a1d!important}
 #session-screen .session-actions button:disabled {opacity:.45}
 @media(prefers-reduced-motion:reduce){.session-scene *{animation:none!important}}
