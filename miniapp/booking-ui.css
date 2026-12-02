@@ -61,3 +61,14 @@
   #gizmo-times.is-expanded .bk-slots {grid-template-columns:repeat(3,minmax(0,1fr))}
   .native-hero .bk-specs {font-size:11px}
 }
+
+#club-booking:has(.native-mine) {background:#101010!important;color:#fff!important}
+#club-booking:has(.native-mine) #club-pc {color:#bdbdbd;opacity:1}
+#club-booking:has(.native-mine) #club-close {border:0;background:#252525;color:#fff}
+#club-booking:has(.native-mine) #club-error {color:#ffcadb}
+#club-booking:has(.native-mine) .native-mine {margin:12px 0 0!important;padding:14px!important;border:0!important;border-radius:12px!important;background:#222!important;color:#fff!important}
+#club-booking .native-mine h2 {margin-bottom:9px!important;font-size:34px!important;color:#fff}
+#club-booking .native-mine strong {color:#b5ff44}
+#club-booking .native-mine .club-note {color:#e4e4e4;opacity:1;font-size:12px!important}
+#club-booking .native-mine .club-cancel {border:0!important;border-radius:8px;background:#491c30!important;color:#ffdce9!important;letter-spacing:0;text-transform:none;font-size:12px!important}
+#club-booking .native-mine .club-cancel:active {background:#692643!important;color:#fff!important}

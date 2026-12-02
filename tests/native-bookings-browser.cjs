@@ -63,7 +63,7 @@ const assert=require('node:assert/strict');
   assert.equal(await page.locator('#gizmo-expand').getAttribute('aria-expanded'),'true');
   await page.locator('#gizmo-expand').click();
   assert.equal(await chosen('start').count(),0);
-  assert.equal(await page.locator('#gizmo-until').isDisabled(),true);
+  assert.equal(await page.locator('#gizmo-until').evaluate(el=>el.disabled),true);
   assert.equal(await choice('start',0.25).count(),0);
   assert.equal(await choice('start',2).evaluate(b=>b.classList.contains('is-taken')),true);
   assert.equal(await choice('start',4).evaluate(b=>b.classList.contains('is-taken')),false);
