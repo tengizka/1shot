@@ -232,37 +232,32 @@ window.clubV2=false;
    <div class="session-time-box"><dt>Осталось времени</dt><dd class="session-time">—</dd></div>
    <div><dt>Баланс</dt><dd class="session-balance">—</dd></div>
  </dl>
- <div class="session-quick-row"><button type="button" class="sq-food" data-market="food"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 13H6Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg><b>Еда к ПК</b></button><button type="button" class="sq-rent" data-market="rent"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="5"/><path d="M12 3v6"/></svg><b>Аренда</b></button></div><div class="session-actions"><button type="button" class="btn-lock-pc" id="btn-lock-own-pc" aria-label="Заблокировать экран"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Блокировка</span></button><button type="button" class="btn-logout-pc" id="btn-logout-own-pc"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span>Завершить сеанс</span></button></div>
+ <div class="session-quick-row"><button type="button" class="sq-food" data-market="food"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 13H6Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg><b>Еда к ПК</b></button><button type="button" class="sq-rent" data-market="rent"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="5"/><path d="M12 3v6"/></svg><b>Аренда</b></button></div><div class="session-actions"><button type="button" class="btn-logout-pc" id="btn-logout-own-pc"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span>Завершить сеанс</span></button></div>
  </div>`;
  sessionBanner.after(sessionScreen);
  // «Пока играешь»: straight into the market tab the guest needs at the PC.
  sessionScreen.querySelectorAll('[data-market]').forEach(b=>b.onclick=()=>{if(window.foodScreen)foodScreen.state.section=b.dataset.market;window.haptic?.('select');navTo('food')});
- /* Club actions on the own PC: the 1SHOT loader runs until Desk reports the result, then one short toast. */
- async function runOnPc(kind,payload,caption){
-  window.oneshotLoader?.show(caption,'');let ok=false,text='';
+ /* Wait for Desk to confirm that the guest session has ended. */
+ async function endOwnSession(sessionKey){
+  window.oneshotLoader?.show('Завершаем сеанс','');let ok=false,text='';
   try{
-   const {id}=await command(kind,payload);const until=Date.now()+25000;
+   const {id}=await command('logout',{session_key:sessionKey});const until=Date.now()+25000;
    while(Date.now()<until){
     await sleep(1500);bundleCache=null;const res=await call('account');state.account=res.account?.data||null;state.accountTime=res.account?.updated_at;
     const c=res.commands?.find(x=>x.id===id);
-    if(kind==='logout'&&!state.account?.session){ok=true;break}
+    if(!state.account?.session){ok=true;break}
     if(c&&c.status==='done'){ok=true;break}
     if(c&&['attention','rejected','failed'].includes(c.status)){text=clubText(c.message)||'Не получилось. Подойди к администратору';break}
    }
    if(!ok&&!text)text='Клуб не ответил. Попробуй ещё раз или подойди к администратору';
   }catch(e){text=clubText(e.message)||'Не получилось. Попробуй ещё раз'}
   window.oneshotLoader?.hide(ok);renderSessionBanner();
-  toast(ok?(kind==='logout'?'Сеанс завершён':'Экран заблокирован'):text,ok?'ok':'err');
+  toast(ok?'Сеанс завершён':text,ok?'ok':'err');
  }
- sessionScreen.querySelector('#btn-lock-own-pc').onclick=async()=>{
-  const current=state.account?.session;if(!current||!accountFresh())return;
-  if(!await uiConfirm('Заблокировать экран ПК '+current.host_id+'? Игры не закроются, для разблокировки введи пароль на ПК.',{ok:'Заблокировать'}))return;
-  runOnPc('lock',{session_key:current.key},'Блокируем ПК '+current.host_id);
- };
  sessionScreen.querySelector('#btn-logout-own-pc').onclick=async()=>{
   const current=state.account?.session;if(!current||!accountFresh())return;
   if(!await uiConfirm('Завершить сеанс на ПК '+current.host_id+'? Сохрани игру перед выходом.',{ok:'Завершить',danger:true}))return;
-  runOnPc('logout',{session_key:current.key},'Завершаем сеанс');
+  endOwnSession(current.key);
  };
  /* Time left counts down locally between account updates. */
  function timeLeft(){
@@ -278,7 +273,7 @@ window.clubV2=false;
    sessionBanner.querySelector('small').textContent='ПК '+current.host_id;
    const set=(selector,value)=>{const node=sessionScreen.querySelector(selector);if(node.textContent!==value)node.textContent=value};
    set('.session-host','ПК '+current.host_id);
-   for(const button of sessionScreen.querySelectorAll('.session-actions button'))button.disabled=!fresh||!current.key;
+   $('btn-logout-own-pc').disabled=!fresh||!current.key;
    set('.session-balance',Number.isFinite(state.account.balance)?state.account.balance.toLocaleString('ru-RU')+' ₽':'—');
    const left=timeLeft();set('.session-time',left===null?'—':hm(left));sessionScreen.querySelector('.session-time-box').classList.toggle('low',left!==null&&left<900);
   }
@@ -290,7 +285,7 @@ window.clubV2=false;
   const p=document.createElement('p');p.className='club-note';p.textContent=current.last_login?'В игре с '+fmt(current.last_login)+' МСК':'';card.append(p);
   const balance=document.createElement('p');balance.textContent=Number.isFinite(state.account.balance)?'Баланс: '+state.account.balance+' ₽':'';card.append(balance);
   const exit=document.createElement('button');exit.className='btn-main';exit.textContent='Завершить мою сессию';exit.disabled=!current.key||!accountFresh();
-  exit.onclick=async()=>{if(!await uiConfirm('Завершить сеанс на ПК '+current.host_id+'? Сохрани игру перед выходом.',{ok:'Завершить',danger:true}))return;close();runOnPc('logout',{session_key:current.key},'Завершаем сеанс')};
+  exit.onclick=async()=>{if(!await uiConfirm('Завершить сеанс на ПК '+current.host_id+'? Сохрани игру перед выходом.',{ok:'Завершить',danger:true}))return;close();endOwnSession(current.key);};
   card.append(exit);box.append(card);
  }
  let accountSetup=false,accountPending=false,accountFeedback,passwordFeedback;

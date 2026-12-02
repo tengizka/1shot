@@ -27,7 +27,7 @@
 /* Controls */
 .btn-main,#session-screen .btn-main,.club-booking-dialog .btn-main{background:var(--smm-lime)!important;color:#000!important;border:0!important;font-weight:800;letter-spacing:.1em;text-transform:uppercase;min-height:50px}
 .btn-main:disabled{background:#2a2a2a!important;color:#777!important}
-#edit-account .btn-main,.btn-lock-pc{background:#fff!important;color:#000!important}
+#edit-account .btn-main{background:#fff!important;color:#000!important}
 .btn-danger,#ov-profile .btn-danger{background:#000!important;color:var(--smm-pink)!important;border:2px solid var(--smm-pink)!important;font-weight:800;letter-spacing:.08em}
 .btn-logout-pc{background:var(--smm-pink)!important;color:#000!important;border:0!important}
 .btn-manage,.btn-demo,.btn-tutorial-skip{background:#000;border:2px solid var(--smm-rule)!important;color:#fff}
@@ -610,7 +610,8 @@
 #session-screen .session-stats dd {margin:6px 0 0;color:#fff;font:700 15px/1.25 Unbounded,sans-serif;overflow-wrap:anywhere}
 #session-screen .session-time-box dd {color:var(--smm-lime)}
 #session-screen .session-time-box.low dd {color:#ffad66}
-#session-screen :is(.session-quick-row,.session-actions) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0}
+#session-screen .session-quick-row {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#session-screen .session-actions {margin:0}
 #session-screen :is(.session-quick-row,.session-actions) button {
   display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;min-height:58px;
   padding:8px;border:0;border-radius:12px;background:#202020;color:#fff;
@@ -619,7 +620,6 @@
 #session-screen .session-quick-row button {background:#202716}
 #session-screen :is(.session-quick-row,.session-actions) svg {flex:0 0 20px;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2}
 #session-screen .session-quick-row svg {color:var(--smm-lime)}
-#session-screen .btn-lock-pc {background:#202020!important;color:#fff!important}
 #app.session-mode #booking-bar {display:none}
 #session-screen .btn-logout-pc {color:#ff8c91!important;background:#321a1d!important}
 #session-screen .session-actions button:disabled {opacity:.45}
