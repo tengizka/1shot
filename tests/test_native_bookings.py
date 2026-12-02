@@ -52,6 +52,17 @@ class NativeBookingTests(unittest.TestCase):
         self.assertEqual(put.kwargs["params"]["Hosts[0].HostId"], 37)
         self.assertEqual(self.worker.cancel(self.job), {"status": "cancelled"})
 
+    def test_started_reservation_can_only_be_cancelled_before_play(self):
+        started = utcnow().replace(microsecond=0) - timedelta(minutes=5)
+        self.job["starts_at"] = started.isoformat()
+        self.row["date"] = started.astimezone(GIZMO_TIMEZONE).replace(tzinfo=None).isoformat()
+        self.records.append(self.row)
+        self.gizmo.sessions.return_value = [{"hostId": 37}]
+        self.assertEqual(self.worker.cancel(self.job)["status"], "confirmed")
+        self.assertTrue(all(call.args[0] == "GET" for call in self.gizmo.request.call_args_list))
+        self.gizmo.sessions.return_value = []
+        self.assertEqual(self.worker.cancel(self.job), {"status": "cancelled"})
+
     def test_create_accepts_decimal_string_ids_from_gizmo(self):
         for reply in ("52", {"id": "52"}):
             with self.subTest(reply=reply):

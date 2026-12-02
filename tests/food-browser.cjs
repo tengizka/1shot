@@ -31,7 +31,7 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   await page.goto('https://club.test/');await page.waitForSelector('#splash',{state:'hidden'});
   // Desk has not sent a menu yet: the old "soon" card stays.
   const menu=server.menu;server.menu=[];await page.evaluate(()=>navTo('food'));const food=page.locator('#ov-food');
-  await page.waitForFunction(()=>/Здесь появится меню/.test(document.querySelector('#ov-food').textContent));
+  await page.waitForFunction(()=>/Меню пока недоступно/.test(document.querySelector('#ov-food').textContent));
   await page.evaluate(()=>{navTo('hall');foodScreen.state.menu=null});server.menu=menu;await page.evaluate(()=>navTo('food'));
   await page.waitForSelector('#ov-food .food-card');
   assert.deepEqual(await food.locator('.food-groups button').allTextContents(),['Напитки','Снеки']);

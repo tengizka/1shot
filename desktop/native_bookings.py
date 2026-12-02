@@ -192,10 +192,16 @@ class NativeBookings:
         if (row.get("id") != job["gizmo_id"] or len(hosts) != 1 or not self.verify(row, job, hosts[0])
                 or linked_users(row) != {job["gizmo_user_id"]}):
             return {"status": "review", "message": "Бронь изменилась. Обратитесь к администратору"}
-        if timestamp(job["starts_at"]) <= utcnow():
-            return {"status": "confirmed", "message": "Время уже наступило. Обратитесь к администратору"}
-
         self.server("permit", id=job["id"])
+        now = utcnow()
+        if timestamp(job["ends_at"]) <= now:
+            return {"status": "confirmed", "message": "Время брони уже закончилось"}
+        if timestamp(job["starts_at"]) <= now:
+            sessions = self.gizmo.sessions()
+            if any(str(s.get("hostId")) == str(hosts[0]) or str(s.get("hostNumber")) == job["host_id"]
+                   for s in sessions):
+                return {"status": "confirmed", "message": "На ПК уже идёт игра. Для отмены обратитесь к администратору"}
+            self.server("permit", id=job["id"])
         cancelled = 1 - self.active_status  # Both values must be checked on this installation before enabling.
         self.gizmo.request("POST", f"{path}/status/{cancelled}")
         actual = self.gizmo.request("GET", path)
@@ -215,7 +221,7 @@ class NativeBookings:
             return
         schedule, _, reservations = self.observe()
         sources = {row["id"]: row for row in reservations}
-        state = self.server("sync", **schedule)
+        state = self.server("sync", **schedule, cancel_started=True)
         statuses = state.get("desk_statuses", {})
         self.calendar = [
             {**item, "desk_status": statuses.get(str(item["gizmo_id"])), "account_id": sources[item["gizmo_id"]].get("userId"),

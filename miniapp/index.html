@@ -323,7 +323,7 @@ button,input,select,textarea{font-family:'Unbounded',sans-serif}
 #free-count{display:block!important;font-size:9px;letter-spacing:0;color:#fff;text-align:right}
 @media(prefers-reduced-motion:reduce){.logo-fragment{opacity:1;transform:none;filter:none}}
 </style>
-<link rel="stylesheet" href="club-booking.css?v=20261202-slots">
+<link rel="stylesheet" href="club-booking.css?v=20261202-flow">
 <link rel="stylesheet" href="hall.css?v=20261008-ui">
 </head>
 <body>
@@ -423,10 +423,10 @@ button,input,select,textarea{font-family:'Unbounded',sans-serif}
     <div class="leg-item"><div class="leg-dot busy"></div>Занят</div>
     <div class="leg-item"><div class="leg-dot mine"></div>Твоя бронь</div>
     <div class="leg-item"><svg class="legend-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Бронь</div>
-    <div class="refresh-txt" id="refresh-time">Получаем статусы компьютеров…</div>
+    <div class="refresh-txt" id="refresh-time" aria-hidden="true"></div>
   </div>
   <div class="hall-area" id="hall-area">
-    <div class="hall-loading" id="hall-loading" role="status">Получаем статусы компьютеров…</div>
+    <div class="hall-loading" id="hall-loading" role="status">Обновляем зал…</div>
     <section class="floor-shell" aria-label="Схема зала">
       <div class="floor-caption"><span id="map-filter-label">Весь зал</span><span id="seat-count">30 ПК</span><button type="button" id="map-back" onclick="switchZone('all')" hidden>← Весь зал</button></div>
       <div class="hall-plan" id="hall-plan"><div class="plan-sizer" id="plan-sizer"><div class="plan-layer" id="plan-layer">
@@ -436,9 +436,9 @@ button,input,select,textarea{font-family:'Unbounded',sans-serif}
         <div class="plan-zone vip2" data-zone="vip" style="left:120px;top:96px;width:232px;height:80px"><span>VIP 2</span></div>
         <div class="plan-zone" data-zone="z2" style="left:8px;top:184px;width:104px;height:224px"><span>Зона 200</span></div>
         <div class="plan-zone" data-zone="z1" style="left:120px;top:184px;width:232px;height:152px"><span>Зона 100</span></div>
-        <button type="button" class="ps5-phone-card plan-ps5 unknown" id="ps5-seat" aria-label="TV-зона PS5">
+        <button type="button" class="ps5-phone-card plan-ps5 unknown" id="ps5-seat" aria-label="PS5">
           <svg class="console-symbol" aria-hidden="true" viewBox="0 0 32 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M10 5h12c3 0 4 3 5 6l2 7c1 4-3 5-5 2l-3-3H11l-3 3c-2 3-6 2-5-2l2-7c1-3 2-6 5-6Z"/><path d="M9 9v6m-3-3h6"/><circle cx="22" cy="10" r="1"/><circle cx="25" cy="13" r="1"/></svg>
-          <span><strong>TV-зона PS5</strong><small id="ps5-status">Нет связи</small></span>
+          <span><strong>PS5</strong><small id="ps5-status">Нет связи</small></span>
           <span class="phone-cta">Забронировать <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14"/></svg></span>
         </button>
         <div id="floor-map" class="plan-seats" aria-label="Выбор компьютера"></div>
@@ -499,19 +499,18 @@ button,input,select,textarea{font-family:'Unbounded',sans-serif}
       <div class="price-row"><span>12 часов</span><b>1399 ₽</b><b>1599 ₽</b></div>
       <div class="price-row price-morning"><span>Утро<small>8:00–13:00</small></span><b>399 ₽</b><b>499 ₽</b></div>
       <div class="price-row price-night"><span>Ночь<small>22:00–8:00</small></span><b>899 ₽</b><b>999 ₽</b></div>
-      <div class="price-row price-one"><span>TV-зона PS5, 1 час</span><b>299 ₽</b></div>
+      <div class="price-row price-one"><span>PS5 <small>1 час</small></span><b>299 ₽</b></div>
     </section>
     <section class="seg-pane" data-pane="promo" role="tabpanel" hidden>
-      <article class="promo-card promo2" style="--pc:var(--smm-lime)">
-        <div class="p2-head"><span class="p2-tag">Пополнение</span></div>
-        <h2 class="p2-title">Больше пополнил —<br>больше часов</h2>
-        <div class="p2-stairs" aria-label="Бонусные часы за пополнение">
-          <div style="--h:1"><span class="p2-gift">1h STD</span><i></i><b>700 ₽</b></div>
-          <div style="--h:2"><span class="p2-gift">2h STD<br><em>или</em> 1h VIP<br><em>или</em> 1h TV</span><i></i><b>1000 ₽</b></div>
-          <div style="--h:3"><span class="p2-gift">4h STD<br><em>или</em> 2h VIP<br><em>или</em> 2h TV</span><i></i><b>2000 ₽</b></div>
-          <div style="--h:4"><span class="p2-gift">6h STD<br><em>или</em> 3h VIP<br><em>или</em> 3h TV</span><i></i><b>3000 ₽</b></div>
-        </div>
-        <div class="p2-chips"><span>Одним чеком</span></div>
+      <article class="promo-card promo2">
+        <h2 class="p2-title">Час за пополнение</h2>
+        <p>+1 час в любом зале за каждые 1 000 ₽ пополнения.</p>
+        <div class="p2-chips"><span>До 3 раз в месяц</span></div>
+      </article>
+      <article class="promo-card promo2">
+        <h2 class="p2-title">30 минут за подписку</h2>
+        <p>Подпишись на Telegram клуба и получи +30 минут в любом зале.</p>
+        <a class="promo-telegram" href="https://t.me/oneshotmira17" target="_blank" rel="noopener">Подписаться ↗</a>
       </article>
       <article class="promo-card promo2" style="--pc:#fff">
         <div class="p2-head"><span class="p2-tag">Подарок</span><span class="p2-big">+1 ч</span></div>
@@ -531,7 +530,7 @@ button,input,select,textarea{font-family:'Unbounded',sans-serif}
       <div class="hw-switch" role="tablist" aria-label="Залы">
         <button type="button" role="tab" data-hw="std" aria-selected="true">STD</button>
         <button type="button" role="tab" data-hw="vip" aria-selected="false">VIP</button>
-        <button type="button" role="tab" data-hw="tv" aria-selected="false">TV-зона</button>
+        <button type="button" role="tab" data-hw="tv" aria-selected="false">PS5</button>
       </div>
       <div class="hw-stage">
         <article class="hw-card" data-hw="std">
@@ -549,7 +548,7 @@ button,input,select,textarea{font-family:'Unbounded',sans-serif}
         <article class="hw-card" data-hw="tv" hidden>
           <img class="hw-mesh" src="img/mesh-tv.svg" alt="" aria-hidden="true">
           <div class="hw-top"><span class="hw-count">PS5</span><span class="hw-tag">До 2 человек</span></div>
-          <h2>TV-<br>зона</h2>
+          <h2>PS5</h2>
           <ul class="hw-specs"><li><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 12h20c6 0 8 5 9 10l2 10c1 7-5 9-9 4l-5-5H17l-5 5c-4 5-10 3-9-4l2-10c1-5 3-10 9-10Z"/><path d="M15 19v8M11 23h8"/><circle cx="32" cy="21" r="1.5"/><circle cx="36" cy="25" r="1.5"/></svg><span>PlayStation 5</span></li><li><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="8" width="42" height="28" rx="2"/><path d="M14 36l-4 6M34 36l4 6"/></svg><span>Samsung 65" · 4K · 60 Гц</span></li><li><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="17" cy="16" r="7"/><path d="M4 42v-4a10 10 0 0 1 10-10h6a10 10 0 0 1 10 10v4"/><path d="M31 9a7 7 0 0 1 0 14M36 28a10 10 0 0 1 8 10v4"/></svg><span>Диван, до 2 человек</span></li></ul>
         </article>
       </div>
@@ -575,6 +574,7 @@ button,input,select,textarea{font-family:'Unbounded',sans-serif}
     <div class="ov-title">Профиль</div>
   </div>
   <div class="ov-body">
+    <button class="profile-bookings-link" type="button" id="profile-bookings" hidden><span>Мои брони</span><span aria-hidden="true">→</span></button>
     <section class="me-hero">
       <div class="prof-ava">
         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M5 20c0-3.866 3.134-7 7-7s7 3.134 7 7"/></svg>
@@ -593,7 +593,7 @@ button,input,select,textarea{font-family:'Unbounded',sans-serif}
     <div id="prof-password-slot"></div>
     <button class="btn-danger" onclick="doLogout()">Выйти из аккаунта</button>
     <section class="club-info" aria-label="О клубе">
-      <div class="info-link"><span>Мытищи, ул. Мира, 37 · 24/7<small>Остановка «17-й микрорайон», около 185 м · есть парковка</small></span></div>
+      <div class="info-link"><span>Мытищи, ул. Мира, 37 · 24/7<small>Остановка «17-й микрорайон» · есть парковка</small></span></div>
       <div class="social-row">
         <a href="https://t.me/oneshotmira17" target="_blank" rel="noopener" aria-label="Telegram"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 3.5 2.8 10.7c-1 .4-1 1.5 0 1.8l4.7 1.5 1.8 5.6c.3.8 1.1.9 1.6.4l2.6-2.4 4.9 3.6c.8.5 1.6.2 1.8-.8l3.2-15.3c.3-1.2-.6-2-1.9-1.6ZM9.6 14.4l-.4 4 7.7-10.6Z"/></svg></a>
         <a href="https://vk.ru/1shotmira" target="_blank" rel="noopener" aria-label="ВКонтакте"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.8 18.5C6 18.5 2.1 13.8 2 6h3.4c.1 5.7 2.6 8.1 4.6 8.6V6h3.2v4.9c2-.2 4-2.4 4.7-4.9h3.2a9.4 9.4 0 0 1-4.3 6.1 9.8 9.8 0 0 1 5 6.4h-3.5a6.2 6.2 0 0 0-5.1-4.5v4.5Z"/></svg></a>
@@ -602,7 +602,7 @@ button,input,select,textarea{font-family:'Unbounded',sans-serif}
         <a href="https://2gis.ru/mytishchi/search/1SHOT%20%D0%9C%D0%B8%D1%80%D0%B0%2037" target="_blank" rel="noopener" aria-label="2ГИС"><b class="gis">2GIS</b></a>
       </div>
     </section>
-    <p id="mini-build" class="version-label">version 2.5.0</p>
+    <p id="mini-build" class="version-label">Версия 2.6.0</p>
   </div>
 </div>
 
@@ -880,9 +880,6 @@ async function fetchHosts() {
     const live = HALL_LAYOUT.filter(pc => pc.id !== '1' && liveHostStatus(hostsData[pc.id]) !== 'unknown').length;
     renderHall();
     document.getElementById('live-dot').style.display = live ? 'block' : 'none';
-    document.getElementById('refresh-time').textContent = live
-      ? ''
-      : 'Нет актуальных данных от клуба';
     if (live) document.getElementById('hall-loading').style.display='none';
     else showHostsMessage(data.hosts.length
       ? 'Нет связи с клубом. Бронирование временно недоступно.'
@@ -890,7 +887,6 @@ async function fetchHosts() {
   } catch(e) {
     hostsData = {}; renderHall();
     document.getElementById('live-dot').style.display='none';
-    document.getElementById('refresh-time').textContent='Нет связи · бронирование временно недоступно';
     showHostsMessage(e.name==='AbortError' ? 'Сервер не ответил за 8 секунд. Повторим автоматически.' : 'Не удалось получить статусы. Повторим автоматически.');
     console.warn('fetchHosts error',e);
   } finally { clearTimeout(timeout); hostsRequestPending=false; }
@@ -942,17 +938,21 @@ function renderHall() {
       button.dataset.hid = pc.id;button.dataset.room=planRoom(pc.id);button.dataset.zone=planZoneOf(pc.id);
       button.disabled = !window.nativeBooking?.enabled&&!['free','busy','reserved'].includes(status)&&!window.ownBookingIds?.has(pc.id);
       button.setAttribute('aria-label', `ПК ${pc.id}: ${HOST_LABELS[status]}`);
-      const left=status==='busy'&&!window.nativeBooking?.enabled?timeLeft(pc.id):'';
+      const left=status==='busy'&&!window.nativeBooking?.filtered?timeLeft(pc.id):'';
       button.innerHTML = `<span class="map-number">${pc.id}</span>${statusIcon(status)}${left?`<span class="map-left">${left}</span>`:''}`;
       if(left)button.setAttribute('aria-label', `ПК ${pc.id}: занят, освободится через ${left}`);
       const upcoming=window.nativeBooking?.upcoming(pc.id);
       if(upcoming)button.setAttribute('aria-label',button.getAttribute('aria-label')+'. '+upcoming);
       if(pickedSeat===pc.id)button.classList.add('picked');
       button.onclick = () => {
-        if(activeZone!==planZoneOf(pc.id)){haptic('select');return switchZone(planZoneOf(pc.id));}
+        const native=window.nativeBooking;
+        if(!native?.enabled&&activeZone!==planZoneOf(pc.id)){haptic('select');return switchZone(planZoneOf(pc.id));}
         const current=liveHostStatus(hostsData[pc.id]);
         if(window.openOwnBooking?.(pc.id)){haptic('ok');return pickSeat(pc.id);}
-        if(window.nativeBooking?.enabled){haptic('select');pickSeat(pc.id);return openBooking(pc.id,pc.zone,pc.group==='vip');}
+        if(native?.enabled){
+          if(native.isPlaying(pc.id)&&window.showOccupied){haptic('busy');denySeat(button);return window.showOccupied(pc.id);}
+          haptic('select');pickSeat(pc.id);return openBooking(pc.id,pc.zone,pc.group==='vip');
+        }
         if(current!=='free'){haptic(current==='busy'?'busy':'warn');denySeat(button);return current==='busy'?window.showOccupied(pc.id):toast(SEAT_DENIED[current]||SEAT_DENIED.unknown,'inf');}
         haptic('free');pickSeat(pc.id);openBooking(pc.id, pc.zone, pc.group === 'vip')};
       map.append(button);
@@ -1256,11 +1256,12 @@ function clearProfile() {
 <script src="desk-availability.js?v=2.4.0"></script>
 <script src="profile-feedback.js?v=20261008"></script>
 <link rel="stylesheet" href="registration-wait.css?v=2.6.0"><script src="registration-wait.js?v=2.8.0"></script><script src="password-choice.js?v=2.4.0"></script>
-<script src="native-booking.js?v=3"></script><script src="club-booking.js?v=3.7.0"></script><script src="bot-access.js?v=1"></script>
+<script src="native-booking.js?v=6"></script><script src="club-booking.js?v=3.8.0"></script><script src="bot-access.js?v=1"></script>
 <link rel="stylesheet" href="registration-offline.css?v=1.0.0"><script src="registration-offline.js?v=1.0.0"></script>
 <link rel="stylesheet" href="polish.css?v=1.6.0"><script src="polish.js?v=2.7.0"></script>
 <link rel="stylesheet" href="smm.css?v=5.2.0">
-<link rel="stylesheet" href="food.css?v=3.0.0"><script src="food.js?v=3.1.0"></script>
+<link rel="stylesheet" href="booking-ui.css?v=1">
+<link rel="stylesheet" href="food.css?v=3.0.0"><script src="food.js?v=3.2.0"></script>
 <script src="tel-links.js?v=2"></script><script src="auth-photos.js?v=1"></script><script src="keyboard.js?v=2"></script><script src="topup.js?v=4"></script>
 <link rel="stylesheet" href="maintenance.css?v=9"><script src="maintenance.js?v=9"></script>
 <div id="tutorial-overlay" class="tutorial-overlay" hidden>

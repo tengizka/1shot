@@ -136,19 +136,22 @@ window.clubV2=false;
    const add=(tag,text,cl)=>{const e=document.createElement(tag);e.textContent=text;if(cl)e.className=cl;card.append(e);return e};
    add('h2',hostName(b.host_id));
    if(b.native){
-    const label=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+    const label=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',month:'short',day:'numeric'});
+    const from=label.format(Date.parse(b.starts_at)), until=label.format(Date.parse(b.ends_at));
+    card.classList.add('native-mine');
     add('strong',nativeStatuses[b.status]||b.status);
-    add('p',label.format(Date.parse(b.starts_at))+' → '+label.format(Date.parse(b.ends_at))+' МСК','club-note');
-    if(b.status==='confirmed')add('p','В клубе войди в свой аккаунт на забронированном ПК.','club-note');
+    add('p',from+' · '+fmt(b.starts_at)+'–'+(from===until?'':until+' ')+fmt(b.ends_at),'club-note');
     if(b.message)add('p',b.message,'club-note');
     if(b.status==='failed'&&native.canFindAnother(b.starts_at,b.ends_at)){
      const btn=add('button','Другой ПК на это время','club-cancel');
      btn.onclick=()=>native.findAnother(b.starts_at,b.ends_at);
     }
-    if(b.status==='queued'||(b.status==='confirmed'&&Date.parse(b.starts_at)>Date.now())){
+    if(b.status==='queued'||(b.status==='confirmed'&&Date.parse(b.ends_at)>Date.now()
+      && (Date.parse(b.starts_at)>Date.now()||native.canCancelStarted(b.host_id)))){
      const btn=add('button','Отменить бронь','club-cancel');
      btn.onclick=async()=>{if(await uiConfirm('Отменить бронь '+hostName(b.host_id)+'?',{ok:'Отменить бронь',danger:true}))action(btn,'native_cancel',{id:b.id})};
     }
+    if(b.status==='confirmed'&&Date.parse(b.starts_at)<=Date.now()&&!native.canCancelStarted(b.host_id))add('p','Для отмены обратись к администратору','club-note');
     box.append(card);return;
    }
    if(b.instant&&!['attention','cancelled','expired'].includes(b.status)){add('strong','Подключаем ваш аккаунт…');box.append(card);return}add('strong',statusNames[b.status]||b.status);
@@ -205,11 +208,12 @@ window.clubV2=false;
  bar.onclick=()=>{const b=activeBooking();if(b){state.host=b.host_id;showMine()}};
  function activeBooking(){return state.rows.find(b=>!terminal.has(b.status)&&!['in_session','checkin_pending'].includes(b.status)&&!b.instant)}
  function renderBar(){
-  const b=state.account?.session||hello.open?null:activeBooking();bar.hidden=!b;document.getElementById('app')?.classList.toggle('has-booking-bar',!!b);if(!b)return;
+  const b=hello.open?null:activeBooking();bar.hidden=!b;document.getElementById('app')?.classList.toggle('has-booking-bar',!!b);if(!b)return;
   const when=b.starts_at?clubArrivalLabel(b.starts_at):(b.hold_until?'до '+fmt(b.hold_until):'');
   const text=hostName(b.host_id)+(when?' · '+when:'')+(b.status==='attention'?' · подойди к админу':'');
   const node=bar.querySelector('.bb-text');if(node.textContent!==text)node.textContent=text;
  }
+ $('profile-bookings').onclick=()=>{state.host=null;showMine();refresh()};
  function showMine(){native.hide();$('club-create').hidden=true;$('club-mine').hidden=false;$('club-pc').textContent='МОИ БРОНИ';$('club-error').textContent='';mine();open()}
 
  window.openOwnBooking=id=>{if(accountFresh()&&state.account?.session?.host_id===String(id)){state.host=String(id);showMine();return true}if(state.rows.some(b=>b.host_id===String(id)&&!terminal.has(b.status))){state.host=String(id);showMine();return true}return false};
@@ -326,15 +330,16 @@ window.clubV2=false;
  let fetching=false;
  async function refresh(){
   if(document.hidden||fetching||!window.clubV2||!profile||!tg?.initData)return;fetching=true;
-  try{const res=await call('list');if(res.maintenance)return;const nativeRows=native.enabled
-   ? await call('native_list').then(r=>r.bookings.map(b=>({...b,native:true}))).catch(()=>state.rows.filter(b=>b.native))
-   : [];
+  try{const res=await call('list').catch(()=>({bookings:state.rows.filter(b=>!b.native)}));if(res.maintenance)return;
+   const nativeRows=native.enabled
+    ? await call('native_list').then(r=>r.bookings.map(b=>({...b,native:true}))).catch(()=>state.rows.filter(b=>b.native))
+    : [];
    const rows=[...(res.bookings||[]),...nativeRows];
    const changed=JSON.stringify(state.rows)!==JSON.stringify(rows);state.rows=rows;window.instantHostIds=new Set(state.rows.filter(b=>b.instant&&['requested','holding','checkin_pending'].includes(b.status)).map(b=>b.host_id));window.ownBookingIds=new Set(state.rows.filter(b=>!terminal.has(b.status)).map(b=>b.host_id));if(changed){renderHall()}renderBar();if(changed&&sheet.open&&!$('club-mine').hidden)mine()}
   catch{/* A failed refresh never frees an owned PC in the UI. */}
   finally{fetching=false}
  }
- async function init(){try{const c=await call('capabilities');pollFailures=0;if(c.maintenance)return;window.clubV2=!!c.enabled;native.setBackend(c.booking_backend||'desk');state.protocol=c.protocol||1;window.pollBundleReady=c.poll_bundle===1&&state.protocol>=2;$('instant-mode').hidden=state.protocol<2;if(state.protocol>=2)setupAccount();if(window.clubV2){renderHall();refresh()}}catch{pollFailures=Math.min(pollFailures+1,3)}}
+ async function init(){try{const c=await call('capabilities');pollFailures=0;if(c.maintenance)return;window.clubV2=!!c.enabled;$('profile-bookings').hidden=!window.clubV2;native.setBackend(c.booking_backend||'desk');state.protocol=c.protocol||1;window.pollBundleReady=c.poll_bundle===1&&state.protocol>=2;$('instant-mode').hidden=state.protocol<2;if(state.protocol>=2)setupAccount();if(window.clubV2){renderHall();refresh()}}catch{pollFailures=Math.min(pollFailures+1,3)}}
  let pollTimer=null,polling=false;
  async function poll(){
   clearTimeout(pollTimer);
@@ -349,6 +354,8 @@ window.clubV2=false;
   clearTimeout(pollTimer);if(!document.hidden)pollTimer=setTimeout(poll,seconds*1000);
  }
  const native=window.createNativeBooking({sheet,call,open,refresh,
+  describeSeat:id=>[...(ROOMS[roomOf(id)]||ROOMS.std),roomOf(id)],
+  startInstant:host=>{state.host=host;startConnecting(host);fetchHosts()},
   showMine:booking=>{
    if(!state.rows.some(row=>row.id===booking.id))state.rows.push({...booking,native:true});
    state.host=booking.host_id;showMine();renderBar();
@@ -356,6 +363,13 @@ window.clubV2=false;
   isBusy:()=>state.busy,setBusy:value=>{state.busy=value},
  });
  window.nativeBooking=native;
+ let startedCancelKey='';
+ document.addEventListener('club:calendar',()=>{
+  const key=state.rows.filter(b=>b.native&&b.status==='confirmed'&&Date.parse(b.starts_at)<=Date.now())
+   .map(b=>b.id+':'+native.canCancelStarted(b.host_id)).join(',');
+  if(key!==startedCancelKey&&sheet.open&&!$('club-mine').hidden&&!state.busy)mine();
+  startedCancelKey=key;
+ });
  init().then(()=>{if(!polling){clearTimeout(pollTimer);pollTimer=setTimeout(poll,5000)}});
  document.addEventListener('visibilitychange',()=>{clearTimeout(pollTimer);if(!document.hidden){bundleCache=null;poll()}});
  window.addEventListener('club:resume',()=>{bundleCache=null;poll()});
