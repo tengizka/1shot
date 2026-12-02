@@ -1,9 +1,13 @@
 /* The native calendar uses absolute UTC instants and displays all times in Moscow. */
 window.createNativeBooking = ({sheet, call, open, refresh, showMine, isBusy, setBusy}) => {
  const $ = id => document.getElementById(id);
- const minute = 60000, day = 24 * 60 * minute;
+ const minute = 60000, slot = 30 * minute, day = 24 * 60 * minute;
  const msk = new Intl.DateTimeFormat('ru-RU', {timeZone:'Europe/Moscow', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
+ const clock = new Intl.DateTimeFormat('ru-RU', {timeZone:'Europe/Moscow', hour:'2-digit', minute:'2-digit'});
+ const date = new Intl.DateTimeFormat('ru-RU', {timeZone:'Europe/Moscow', day:'numeric', month:'short'});
  const display = t => msk.format(t);
+ const slotFloor = t => Math.floor(t/slot)*slot;
+ const slotCeil = t => Math.ceil(t/slot)*slot;
  const ms = Date.parse;
  const container = document.createElement('section');
  container.id = 'gizmo-booking';
@@ -12,9 +16,9 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, isBusy, set
   <h2 id="gizmo-seat"></h2>
   <p id="gizmo-clock" class="club-note">Время московское</p>
   <p id="gizmo-info" class="club-note" role="status"></p>
-  <div class="gizmo-times">
-   <label>Начало<select id="gizmo-start"></select></label>
-   <label>Окончание<select id="gizmo-end"></select></label>
+  <div class="gizmo-times" id="gizmo-times">
+   <fieldset id="gizmo-from"><legend>С</legend><div class="gizmo-slots" id="gizmo-start" role="group" aria-label="Начало брони"></div></fieldset>
+   <fieldset id="gizmo-until" disabled><legend>До</legend><div class="gizmo-slots" id="gizmo-end" role="group" aria-label="Конец брони"></div></fieldset>
   </div>
   <p id="gizmo-conflict" role="status"></p>
   <button type="button" id="gizmo-shorten" class="club-cancel" hidden></button>
@@ -35,18 +39,20 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, isBusy, set
  let sample = null, pending = null, request = null;
  const today = () => sample ? sample.server + performance.now() - sample.received : Date.now();
  const fresh = () => sample && sample.expires > performance.now();
- const valid = (from, to) => from > today() + minute && from <= today() + day && to >= from + 30 * minute && to <= from + 360 * minute;
+ const valid = (from, to) => from%slot===0 && to%slot===0 && from > today() + minute && from <= today() + day && to >= from + 30 * minute && to <= from + 360 * minute;
  const matches = (r, from, to) => ms(r.starts_at) < to && ms(r.ends_at) > from;
  const intervals = id => (sample?.intervals.get(id) || []);
  const bookings = id => intervals(id).filter(r => ms(r.ends_at) > today());
  const fmtRange = (from, to) => display(from) + ' → ' + display(to);
+ const playing = id => sample?.hosts.get(id)?.status === 'busy' ||
+  liveHostStatus(hostsData[id]) === 'busy';
 
  function availability(id, from, to) {
   if (!fresh()) return 'unknown';
+  if (playing(id)) return 'busy';
   const h = sample.hosts.get(id);
-  if (!h || h.status === 'unavailable') return 'broken';
+  if (h?.status !== 'free') return 'broken';
   if (bookings(id).some(r => matches(r, from, to))) return 'reserved';
-  if (h.status === 'busy' && !(ms(h.free_at) > today() && ms(h.free_at) <= from)) return 'busy';
   return 'free';
  }
 
@@ -55,55 +61,66 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, isBusy, set
   filter.textContent = selected && valid(...selected) ? fmtRange(...selected) + ' · МСК' : 'Выбрать время';
   if (container.hidden) return;
   const h = fresh() && sample.hosts.get(seat);
+  const occupied = !!seat && playing(seat);
   const next = fresh() && bookings(seat)[0];
   const messages = [];
   if (backend === 'drain') messages.push('Новые брони временно недоступны.');
   else if (!fresh()) messages.push(pending ? 'Проверяем расписание клуба…' : 'Расписание недоступно. Повторите проверку.');
   else if (seat) {
-   if (h?.status === 'busy') messages.push(ms(h.free_at) > today() ? 'Сейчас занят · ориентир освобождения ' + display(ms(h.free_at)) : 'Сейчас занят · время освобождения неизвестно.');
+   if (occupied) messages.push('ПК занят. Забронировать его можно после освобождения.');
    if (next) {
     const since = ms(next.starts_at);
-    if (h?.status === 'free' && since > today()) messages.push('Свободен до ' + display(since) + '.');
+    if (!occupied && h?.status === 'free' && since > today()) messages.push('Свободен до ' + display(since) + '.');
     messages.push((since > today() ? 'Ближайшая бронь ' : 'Забронирован ') + fmtRange(since, ms(next.ends_at)) + '.');
    }
   }
   $('gizmo-info').textContent = messages.join(' ');
   const status = seat && availability(seat, start, end);
   const clash = fresh() && valid(start,end) && bookings(seat).find(r => matches(r,start,end));
-  const canShorten = clash && valid(start,Math.floor(ms(clash.starts_at)/minute)*minute) &&
-   availability(seat,start,Math.floor(ms(clash.starts_at)/minute)*minute) === 'free';
+  const canShorten = clash && valid(start,slotFloor(ms(clash.starts_at))) &&
+   availability(seat,start,slotFloor(ms(clash.starts_at))) === 'free';
   $('gizmo-conflict').textContent = !seat || !fresh() || backend!=='gizmo' ? '' :
+   occupied ? '' :
+   !start || !end ? 'Выберите время начала и окончания.' :
    !valid(start,end) ? 'Выберите актуальный интервал.' :
    status === 'reserved' ? 'Часть выбранного времени забронирована.' :
-   status === 'busy' ? 'ПК пока занят или освободится позже.' :
    status !== 'free' ? 'ПК недоступен для брони.' : '';
   $('gizmo-shorten').hidden = !canShorten || backend!=='gizmo';
-  if (canShorten) $('gizmo-shorten').textContent = 'До ' + display(Math.floor(ms(clash.starts_at)/minute)*minute) + ' на этом ПК';
+  if (canShorten) $('gizmo-shorten').textContent = 'До ' + display(slotFloor(ms(clash.starts_at))) + ' на этом ПК';
   $('gizmo-other').hidden = !seat || !valid(start,end) || !fresh() || status==='free' || backend!=='gizmo';
   $('gizmo-reset').hidden = !!seat || !selected;
   const submit = $('gizmo-submit');
+  $('gizmo-times').hidden = fresh() && occupied;
+  submit.hidden = fresh() && occupied;
   submit.disabled = isBusy() || backend!=='gizmo' || (!fresh() ? !!pending : !valid(start,end) || !!seat && status!=='free');
-  submit.textContent = !fresh() ? 'Обновить расписание' : !seat ? 'Показать свободные ПК' : 'Забронировать · ' + fmtRange(start,end);
-  for (const id of ['gizmo-start','gizmo-end','gizmo-reset','gizmo-shorten','gizmo-other']) $(id).disabled = isBusy();
+  submit.textContent = !fresh() ? 'Обновить расписание' : !seat ? 'Показать свободные ПК' : 'Забронировать';
+  for (const id of ['gizmo-from','gizmo-reset','gizmo-shorten','gizmo-other']) $(id).disabled = isBusy();
+  $('gizmo-until').disabled = isBusy() || !start;
  }
 
- function setOptions(reset=false) {
-  const from = $('gizmo-start'), to = $('gizmo-end'), now = today();
-  const first = Math.ceil((now + 2 * minute)/(5 * minute))*5*minute;
-  if (reset) {
-   start = first;
-   end = first + 60 * minute;
+ function paintSlots() {
+  for (const [id,choice] of [['gizmo-start',start],['gizmo-end',end]]) {
+   for (const button of $(id).querySelectorAll('button[data-time]')) {
+    button.setAttribute('aria-pressed',String(Number(button.dataset.time)===choice));
+   }
   }
-  const starts = new Set([start]);
-  for (let time=first; time<=now+day; time+=5*minute) starts.add(time);
-  const ends = new Set([end]);
-  for (let t=start+30*minute; t<=start+360*minute; t+=30*minute) ends.add(t);
-  const options = (el, values, choice) => {
-   el.replaceChildren(...[...values].sort((a,b)=>a-b).map(t=>new Option(display(t),t)));
-   el.value=choice;
+ }
+
+ function setOptions() {
+  const now=today();
+  const options = (el,first,last,empty) => {
+   let html='';
+   for (let t=first; t && t<=last; t+=slot) {
+    html+=`<button type="button" data-time="${t}" aria-pressed="false"><b>${clock.format(t)}</b><small>${date.format(t)}</small></button>`;
+   }
+   if (el.dataset.options!==html) {
+    el.dataset.options=html;
+    el.innerHTML=html || '<p class="club-note">'+empty+'</p>';
+   }
   };
-  options(from,starts,start);
-  options(to,ends,end);
+  options($('gizmo-start'),slotCeil(now+2*minute),now+day,'Время недоступно');
+  options($('gizmo-end'),start ? start+slot : 0,start+360*minute,'Сначала выберите начало');
+  paintSlots();
  }
 
  async function updateSchedule() {
@@ -146,22 +163,28 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, isBusy, set
   $('club-error').textContent = '';
   $('gizmo-seat').textContent = id ? hostName(id) : 'Когда играем?';
   container.hidden = false;
-  setOptions(!start);
+  setOptions();
   open(id && document.querySelector(`#floor-map [data-hid="${CSS.escape(id)}"]`));
   paint();
   updateSchedule();
  }
- $('gizmo-start').onchange = e => {
-  const duration = end-start;
-  start = Number(e.target.value);
-  end = start+duration;
-  setOptions();paint();
+ $('gizmo-start').onclick = e => {
+  const button=e.target.closest('button[data-time]');
+  if (!button || isBusy()) return;
+  start=Number(button.dataset.time);
+  if (end < start+slot || end > start+360*minute) end=0;
+  window.haptic?.('select');setOptions();paint();
  };
- $('gizmo-end').onchange = e => {end=Number(e.target.value);paint()};
+ $('gizmo-end').onclick = e => {
+  const button=e.target.closest('button[data-time]');
+  if (!button || !start || isBusy()) return;
+  end=Number(button.dataset.time);
+  window.haptic?.('select');paintSlots();paint();
+ };
  $('gizmo-shorten').onclick = () => {
   const clash = bookings(seat).find(r=>matches(r,start,end));
   if (!clash) return;
-  end = Math.floor(ms(clash.starts_at)/minute)*minute;
+  end = slotFloor(ms(clash.starts_at));
   setOptions();paint();
  };
  const showMap = () => {
@@ -209,9 +232,9 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, isBusy, set
   },
   get enabled() {return backend!=='desk'},
   get filtered() {return !!selected && valid(...selected)},
-  canFindAnother(from,to) {return backend==='gizmo' && valid(ms(from),ms(to))},
+  canFindAnother(from,to) {return backend==='gizmo' && valid(slotCeil(ms(from)),slotFloor(ms(to)))},
   findAnother(from,to) {
-   [start,end]=[ms(from),ms(to)];
+   [start,end]=[slotCeil(ms(from)),slotFloor(ms(to))];
    showMap();
    updateSchedule();
   },
@@ -219,7 +242,7 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, isBusy, set
   poll() {paint();if (backend==='gizmo') return updateSchedule()},
   status(id, live) {
    if (selected && valid(...selected)) return availability(id,...selected);
-   if (backend==='gizmo' && fresh() && live==='free' && bookings(id).some(r=>matches(r,today(),today()+1))) return 'reserved';
+   if (backend==='gizmo' && fresh()) return availability(id,today(),today()+1);
    return live;
   },
   upcoming(id) {
