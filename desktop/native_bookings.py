@@ -215,14 +215,15 @@ class NativeBookings:
             return
         schedule, _, reservations = self.observe()
         sources = {row["id"]: row for row in reservations}
+        state = self.server("sync", **schedule)
+        statuses = state.get("desk_statuses", {})
         self.calendar = [
-            {**item, "account_id": sources[item["gizmo_id"]].get("userId"),
+            {**item, "desk_status": statuses.get(str(item["gizmo_id"])), "account_id": sources[item["gizmo_id"]].get("userId"),
              "guest_name": self.guest_names.get(sources[item["gizmo_id"]].get("userId"), ("", 0))[0],
              "from_app": str(sources[item["gizmo_id"]].get("note") or "").startswith("1SHOT app request=")}
             for item in schedule["reservations"]
         ]
         self.calendar_at = schedule["observed_at"]
-        state = self.server("sync", **schedule)
         self.error = "Брони на ручной сверке: " + str(state["review_count"]) if state["review_count"] else ""
         for change in state["changed"][:3]:
             try:

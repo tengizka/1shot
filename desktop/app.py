@@ -218,6 +218,17 @@ class App:
     def maximize(self):
         self.maximized=not self.maximized
         self.window.maximize() if self.maximized else self.window.restore()
+    def cancel_gizmo_booking(self, gizmo_id, host_id, starts_at, ends_at):
+        if not self.native_bookings:
+            return {'error': 'Нет связи с расписанием Gizmo'}
+        try:
+            with self.operations:
+                self.renew_account_lease()
+                return self.native_bookings.server("desk_cancel", gizmo_id=gizmo_id, host_id=host_id,
+                                                   starts_at=starts_at, ends_at=ends_at)
+        except Exception:
+            return {'error': 'Не удалось подтвердить заявку на отмену. Обновите расписание'}
+
     def cancel_booking(self,id):
         try:
             with self.operations:

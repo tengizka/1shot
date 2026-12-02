@@ -136,6 +136,21 @@ function gizmoCard(b,stale){
  add(timing,'strong','native-card-hours',range);
  add(timing,'span','native-card-day',(startDate===endDate?startDate+' · ':'')+'МСК');
  add(card,'p',stale?'native-card-meta is-stale':'native-card-meta',stale?'Расписание не обновлено':'Бронь № '+b.gizmo_id);
+ if(stale)return card;
+ if(['cancel_queued','cancelling'].includes(b.desk_status)){
+  add(card,'p','native-card-meta','Отменяем в Gizmo…');
+ }else if(b.desk_status==='confirmed'&&Date.parse(b.starts_at)>Date.now()){
+  const actions=add(card,'div','actions native-card-actions','');
+  const cancel=add(actions,'button','btn-cancel','Отменить бронь');cancel.type='button';
+  cancel.onclick=()=>armTap(cancel,'Точно отменить?',async()=>{
+   cancel.disabled=true;
+   const result=await invoke('cancel_gizmo_booking',b.gizmo_id,b.host_id,b.starts_at,b.ends_at);
+   if(result?.ok){setDeskText(cancel,'Отменяем в Gizmo…');return}
+   cancel.disabled=false;window.deskFlash?.(result?.error||'Не удалось отправить отмену',true);
+  });
+ }else{
+  add(card,'p','native-card-meta',Date.parse(b.starts_at)<=Date.now()?'Бронь началась · управление в Gizmo Manager':'Управление в Gizmo Manager');
+ }
  return card;
 }
 function bookings(s){
