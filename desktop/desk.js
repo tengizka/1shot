@@ -210,10 +210,12 @@ function hall(s){
  });setupFrameSelect(map)}
  const hosts=new Map((s.hosts||[]).map(h=>[h.host_id,h]));let free=0,busy=0,booked=0;
  const future=new Map();
- const calendarFresh=Date.now()-Date.parse(s.gizmo_bookings_at)<=30000;
+ const now=Date.now();
+ const calendarFresh=now-Date.parse(s.gizmo_bookings_at)<=30000;
  const scheduled=[...(calendarFresh?gizmoBookings(s):[]),...s.rows.filter(b=>!b.instant&&['requested','waiting','holding'].includes(b.status))];
  for(const b of scheduled){
-  if(Date.parse(b.starts_at)>Date.now()&&(!future.has(b.host_id)||Date.parse(b.starts_at)<Date.parse(future.get(b.host_id).starts_at)))future.set(b.host_id,b);
+  const startsAt=Date.parse(b.starts_at);
+  if(startsAt>now&&(!future.has(b.host_id)||startsAt<future.get(b.host_id)))future.set(b.host_id,startsAt);
  }
  for(const btn of map.querySelectorAll('[data-host-id]')){
   const id=btn.dataset.hostId;
@@ -231,9 +233,10 @@ function hall(s){
   let badge=btn.querySelector('.future-booking-mark');
   if(upcoming&&!badge){
    badge=document.createElement('span');badge.className='future-booking-mark';
-   badge.textContent='!';badge.setAttribute('aria-hidden','true');btn.append(badge);
+   badge.setAttribute('aria-hidden','true');btn.append(badge);
   }else if(!upcoming)badge?.remove();
-  const upcomingLabel=upcoming?' · Бронь с '+gizmoTime.format(new Date(upcoming.starts_at)):'';
+  if(upcoming)setDeskText(badge,'В '+gizmoClock.format(upcoming));
+  const upcomingLabel=upcoming?' · Бронь с '+gizmoTime.format(upcoming):'';
   const title=hostName(id)+': '+HOST_LABELS[status]+(held?' · Бронь: '+who:reservation?' · Бронь из мини-приложения · '+(reservation.username||reservation.guest_name||'Гость'):'')+(queued?' · Очередь: '+queued.username:'')+upcomingLabel;
   if(btn.getAttribute('aria-label')!==title){btn.setAttribute('aria-label',title);if(held)btn.removeAttribute('title');else btn.title=title}
   // Queue from the app: an hourglass on the tile; the hover names who waits. The PC goes to them 3 minutes after it frees.

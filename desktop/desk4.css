@@ -274,17 +274,18 @@ button:where(:not(#desk-map *)):active:not(:disabled){transform:scale(.97)}
 .regulars-table th{position:sticky;top:0;background:var(--surface)}
 #desk-map .future-booking-mark{
  position:absolute;
- top:2px;
- right:3px;
+ bottom:calc(100% - 1px);
+ left:50%;
+ transform:translateX(-50%);
  z-index:2;
  color:#151000;
  background:#ffd84d;
- border-radius:50%;
- width:13px;
- height:13px;
- line-height:13px;
- font:bold 11px/13px sans-serif;
- text-align:center;
+ border-radius:3px;
+ padding:1px 3px;
+ font:700 8px/10px Onest,sans-serif;
+ font-variant-numeric:tabular-nums;
+ text-transform:none;
+ white-space:nowrap;
  pointer-events:none;
 }
 
