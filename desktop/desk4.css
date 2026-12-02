@@ -289,7 +289,7 @@ button:where(:not(#desk-map *)):active:not(:disabled){transform:scale(.97)}
 }
 
 /* Native Gizmo reservations */
-.card.gizmo-reservation{display:grid;gap:12px;padding:14px 16px;margin-block:8px;background:#141514;border:1px solid #2d3029;border-radius:14px}
+.card.gizmo-reservation{display:grid;gap:12px;text-transform:none;padding:14px 16px;margin-block:8px;background:#141514;border:1px solid #2d3029;border-radius:14px}
 .native-card-head,.native-card-timing{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .native-card-pc,.native-card-source{border-radius:7px;padding:5px 8px;white-space:nowrap;line-height:1.35}
 .native-card-pc{background:#242822;color:#f2f5ee;font-size:10px;font-weight:700}
