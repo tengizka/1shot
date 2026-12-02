@@ -3,9 +3,12 @@
   border:0!important;border-radius:20px!important;padding:16px 18px 18px!important;
   max-height:calc(100dvh - 28px)!important;background:#101010;box-shadow:0 20px 70px #000b;
 }
-.club-booking-dialog:has(#gizmo-booking:not([hidden]), #club-mine:not([hidden])) #club-close {
-  border:0;background:#ff5157;color:#220609;border-radius:11px;
+#club-booking.club-booking-dialog .club-sheet-head #club-close {
+  border:0;background:transparent;color:#fff;
 }
+#club-booking #club-close:active svg {opacity:.65}
+#club-booking #club-close:focus-visible {outline:none}
+#club-booking #club-close:focus-visible svg {transform:scale(1.25)}
 .club-booking-dialog:has(#gizmo-booking:not([hidden]), #club-mine:not([hidden])) .club-help {display:none}
 #gizmo-booking [hidden],#gizmo-filter[hidden],#profile-bookings[hidden] {display:none}
 #gizmo-booking {margin-top:12px}
@@ -64,8 +67,6 @@
 
 #club-booking:has(#club-mine:not([hidden]) .native-mine) {background:#101010!important;color:#fff!important}
 #club-booking:has(#club-mine:not([hidden]) .native-mine) #club-pc {color:#bdbdbd;opacity:1}
-#club-booking #club-close:active {background:#ff777b;color:#220609}
-#club-booking #club-close:focus-visible {outline:2px solid #fff;outline-offset:3px}
 #app.session-mode #gizmo-filter {display:none!important}
 #club-booking:has(#club-mine:not([hidden]) .native-mine) #club-error {color:#ffcadb}
 #club-booking:has(#club-mine:not([hidden]) .native-mine) .native-mine {margin:12px 0 0!important;padding:14px!important;border:0!important;border-radius:12px!important;background:#222!important;color:#fff!important}
@@ -76,25 +77,11 @@
 #club-booking .native-mine .club-cancel:active {background:#692643!important;color:#fff!important}
 
 
-/* Light booking surface over the dark hall. */
+/* Keep the booking window distinct from the hall with an even gray border. */
 #club-booking:has(#gizmo-booking:not([hidden])) {
-  background:#fff!important;
-  color:#141414;
-  border:1px solid #d9dcd1!important;
-  box-shadow:0 20px 70px #000b!important;
+  background:#000!important;
+  color:#fff;
+  border:2px solid #444!important;
+  border-radius:0!important;
 }
-#club-booking:has(#gizmo-booking:not([hidden]))::backdrop {background:#080910b8}
-#club-booking:has(#gizmo-booking:not([hidden])) :is(#club-pc,.bk-specs,#gizmo-info,#gizmo-conflict,legend) {color:#50544c}
-#club-booking:has(#gizmo-booking:not([hidden])) #club-error {color:#a51635}
-#club-booking:has(#gizmo-booking:not([hidden])) #club-close:focus-visible {outline-color:#151515}
-#gizmo-room:is([data-room="std"],[data-room="tv"]) {background:#e8ebe4;color:#141414}
-#gizmo-expand[aria-expanded=true] {background:#dce7cf}
-#gizmo-times .bk-slots button {background:#edf0e9;color:#161912}
-#gizmo-times .bk-slots button small {color:#555c4e}
-#gizmo-times .bk-slots button[aria-pressed=true]:not(.is-taken) {background:#a3ff10;color:#101407}
-#gizmo-times .bk-slots button.is-taken {background:#991f51;color:#fff}
-#gizmo-times .bk-slots button.is-taken small {color:#ffe0eb}
-#gizmo-times .bk-slots button.is-taken[aria-pressed=true] {background:#bd235d}
-#gizmo-times .bk-slots button:focus-visible {outline-color:#1b2015}
-#club-booking #gizmo-submit {background:#151812!important;color:#fff!important}
-#club-booking #gizmo-submit:disabled {background:#e3e7df!important;color:#62665d!important}
+#club-booking:has(#gizmo-booking:not([hidden])) #club-error {color:#ffcadb}
