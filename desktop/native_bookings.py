@@ -223,8 +223,11 @@ class NativeBookings:
         sources = {row["id"]: row for row in reservations}
         state = self.server("sync", **schedule, cancel_started=True)
         statuses = state.get("desk_statuses", {})
+        idle_hosts = {row["host_id"] for row in schedule["hosts"] if row["status"] in ("free", "unavailable")}
         self.calendar = [
-            {**item, "desk_status": statuses.get(str(item["gizmo_id"])), "account_id": sources[item["gizmo_id"]].get("userId"),
+            {**item, "desk_status": statuses.get(str(item["gizmo_id"])),
+             "can_cancel_started": item["host_id"] in idle_hosts,
+             "account_id": sources[item["gizmo_id"]].get("userId"),
              "guest_name": self.guest_names.get(sources[item["gizmo_id"]].get("userId"), ("", 0))[0],
              "from_app": str(sources[item["gizmo_id"]].get("note") or "").startswith("1SHOT app request=")}
             for item in schedule["reservations"]

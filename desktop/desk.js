@@ -139,7 +139,8 @@ function gizmoCard(b,stale){
  if(stale)return card;
  if(['cancel_queued','cancelling'].includes(b.desk_status)){
   add(card,'p','native-card-meta','Отменяем в Gizmo…');
- }else if(b.desk_status==='confirmed'&&Date.parse(b.starts_at)>Date.now()){
+ }else if(b.desk_status==='confirmed'&&Date.parse(b.ends_at)>Date.now()
+    &&(Date.parse(b.starts_at)>Date.now()||b.can_cancel_started)){
   const actions=add(card,'div','actions native-card-actions','');
   const cancel=add(actions,'button','btn-cancel','Отменить бронь');cancel.type='button';
   cancel.onclick=()=>armTap(cancel,'Точно отменить?',async()=>{
