@@ -39,10 +39,8 @@ jobs:
           node tests/profile-feedback-browser.cjs
           node tests/club-v2-browser.cjs
           node tests/native-bookings-browser.cjs
-          node tests/native-bookings-browser.cjs
           node tests/guest-passwords-browser.cjs
           node tests/registration-offline-browser.cjs
-          node tests/native-bookings-browser.cjs
           node tests/desk-stability-browser.cjs
           node tests/desk-browser.cjs
           node tests/admin-tools-browser.cjs
@@ -62,8 +60,8 @@ jobs:
         run: python -m unittest discover -s tests -p test_club_controller.py
       - name: Test Gizmo native bookings
         run: python -m unittest discover -s tests -p test_native_bookings.py
-      - name: Test native booking ownership and lifecycle
-        run: python -m unittest discover -s tests -p 'test_native*.py'
+      - name: Test native guest start and self-cancel
+        run: python -m unittest tests.test_native_guest_actions
       - name: Test account safety and shutdown
         run: python -m unittest discover -s tests -p test_desk_accounts.py
       - name: Test one-shot notifications, sounds and rentals

@@ -63,4 +63,5 @@ input,textarea,[contenteditable="true"]{-webkit-user-select:text;user-select:tex
 .wait-actions button:disabled{opacity:.5;cursor:default}
 @media(max-height:520px){.wait-card{gap:8px}.wait-scene .session-scene{max-height:80px}}
 @media(prefers-reduced-motion:reduce){.wait-clock{animation:none}}
-#session-screen #btn-input-lock-own-pc[hidden]{display:none}
+#session-screen #btn-input-lock-own-pc[hidden]{display:none!important}
+#session-screen .session-actions:has(#btn-input-lock-own-pc[hidden]){grid-template-columns:1fr}
