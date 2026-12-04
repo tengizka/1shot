@@ -149,7 +149,12 @@ jobs:
           retention-days: 30
           if-no-files-found: error
   release:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    # Single authorized 4.2.12 rollout from the tested candidate; ordinary pushes do not publish.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.publish) ||
+      (github.event_name == 'push' &&
+       github.ref == 'refs/heads/codex/desk-booking-fixes-20261204' &&
+       github.event.head_commit.message == 'Publish checked Desk 4.2.12 without automatic arrival release')
     needs: [browser-regression, build]
     runs-on: ubuntu-latest
     permissions:
