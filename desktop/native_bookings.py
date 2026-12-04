@@ -191,30 +191,8 @@ class NativeBookings:
                     "message": "Проверьте бронь у администратора клуба"}
 
     def cancel(self, job):
-        path = f"reservations/{job['gizmo_id']}"
-        # A moved/edited/shared booking belongs in Gizmo Manager for manual review.
-        row = self.gizmo.request("GET", path)
-        hosts = [h["id"] for h in self.gizmo.hosts()
-                 if str(h["number"]) == job["host_id"] and not h.get("isDeleted")]
-        if (row.get("id") != job["gizmo_id"] or len(hosts) != 1 or not self.verify(row, job, hosts[0])
-                or linked_users(row) != {job["gizmo_user_id"]}):
-            return {"status": "review", "message": "Бронь изменилась. Обратитесь к администратору"}
-        self.server("permit", id=job["id"])
-        now = utcnow()
-        if timestamp(job["ends_at"]) <= now:
-            return {"status": "confirmed", "message": "Время брони уже закончилось"}
-        if timestamp(job["starts_at"]) <= now:
-            sessions = self.gizmo.sessions()
-            if any(str(s.get("hostId")) == str(hosts[0]) or str(s.get("hostNumber")) == job["host_id"]
-                   for s in sessions):
-                return {"status": "confirmed", "message": "На ПК уже идёт игра. Для отмены обратитесь к администратору"}
-            self.server("permit", id=job["id"])
-        cancelled = 1 - self.active_status  # Both values must be checked on this installation before enabling.
-        self.gizmo.request("POST", f"{path}/status/{cancelled}")
-        actual = self.gizmo.request("GET", path)
-        if actual.get("id") != job["gizmo_id"] or actual.get("status") != cancelled:
-            raise ApiError("Gizmo: отмена не подтверждена")
-        return {"status": "cancelled"}
+        from .native_guest_actions import cancel_owned
+        return cancel_owned(self, job)
 
     def _sole_session(self, job, host_id):
         # Match both identity and location; ambiguous activeinfo rows are never sufficient.
@@ -276,7 +254,9 @@ class NativeBookings:
         schedule, host_ids, reservations = self.observe()
         sources = {row["id"]: row for row in reservations}
         arrival_options = {"arrival_protocol": 1} if self.release_on_arrival else {}
-        state = self.server("sync", **schedule, cancel_started=True, **arrival_options)
+        if self.release_on_arrival and self.arrival_pilot_pc == "104":
+            arrival_options["remote_start_pc"] = "104"
+        state = self.server("sync", **schedule, cancel_started=True, self_cancel_version=2, **arrival_options)
         statuses = state.get("desk_statuses", {})
         idle_hosts = {row["host_id"] for row in schedule["hosts"] if row["status"] in ("free", "unavailable")}
         self.calendar = [
@@ -298,6 +278,19 @@ class NativeBookings:
                     self.release_attended_seat(arrival, host_ids.get(arrival["host_id"]))
                 except ApiError:
                     self.error = "Посадка гостя: проверьте привязку места в Gizmo"
+        for check in state.get("cancel_probes", []):
+            from .native_guest_actions import probe_cancel
+            try:
+                probe_cancel(self, check)
+            except Exception:
+                self.error = "Ожидаем подтверждение отмены из Gizmo"
+        for job in state.get("remote_jobs", []):
+            from .native_guest_actions import process_remote
+            try:
+                process_remote(self, job)
+            except Exception:
+                # No mutation is retried: the next sync reads the durable phase and actual Gizmo state.
+                self.error = "Ожидаем подтверждение действия с бронью от Gizmo"
         for change in state["changed"][:3]:
             try:
                 row = self.gizmo.request("GET", f"reservations/{change['gizmo_id']}")

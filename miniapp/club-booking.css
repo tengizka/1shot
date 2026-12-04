@@ -61,8 +61,6 @@ input,textarea,[contenteditable="true"]{-webkit-user-select:text;user-select:tex
 .wait-actions button{margin:0;min-height:44px;padding:8px 7px}
 #wait-cancel{border:1px solid #555449;border-radius:11px;background:#1f201b;color:#f5f4ed;font:750 13px/1.2 Onest,sans-serif}
 .wait-actions button:disabled{opacity:.5;cursor:default}
-.wait-help .bkw-title{font-size:clamp(22px,6vw,34px);line-height:1.2}
 @media(max-height:520px){.wait-card{gap:8px}.wait-scene .session-scene{max-height:80px}}
 @media(prefers-reduced-motion:reduce){.wait-clock{animation:none}}
-#session-screen #btn-input-lock-own-pc[hidden]{display:none!important}
-#session-screen .session-actions:has(#btn-input-lock-own-pc[hidden]){grid-template-columns:1fr}
+#session-screen #btn-input-lock-own-pc[hidden]{display:none}

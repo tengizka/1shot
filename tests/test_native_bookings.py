@@ -23,6 +23,7 @@ class NativeBookingTests(unittest.TestCase):
         self.gizmo.hosts.return_value = [{"id": 37, "number": 105, "state": 0}]
         self.gizmo.sessions.return_value = []
         self.cloud = Mock()
+        self.cloud.desk.return_value = {"ok": True}
         self.worker = NativeBookings(self.gizmo, self.cloud, LegacyBridge(self.gizmo, self.cloud, None), 0, 60)
         self.records = []
         self.gizmo.request.side_effect = self.respond
