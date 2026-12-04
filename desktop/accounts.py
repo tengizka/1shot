@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 from .engine import UnsafeOperation
 from .services import money_gizmo
+from .session_locks import SessionLocks
 
 EDITABLE={'username':30,'firstName':45,'lastName':45,'email':254,'mobilePhone':20}
 PRESERVE=('username','userGroupId','email','firstName','lastName','birthDate','address','city','country','postCode','phone','mobilePhone','sex','identification')
@@ -41,6 +42,7 @@ class Accounts:
     def __init__(self,gizmo,cloud,store,guard):
         self.gizmo,self.cloud,self.store,self.guard=gizmo,cloud,store,guard
         self.requests=[]
+        self.session_locks=SessionLocks(gizmo,store,guard,session_record)
         from .directory import Directory
         self.directory=Directory(gizmo)
     def guest(self,uid):
@@ -83,14 +85,19 @@ class Accounts:
         balance=self.gizmo.request('GET',f'users/{int(uid)}/balance')
         if not isinstance(balance,dict) or balance.get('userId')!=int(uid):raise UnsafeOperation('Gizmo не подтвердил владельца баланса')
         active=[s for s in self.gizmo.sessions() if s.get('userId')==int(uid)]
+        session=session_record(active[0]) if len(active)==1 else None
+        lock_status=self.session_locks.status(session)
+        if lock_status:session['guest_input_lock']=lock_status
         return {k:user.get(k) for k in ('username','firstName','lastName','birthDate','email','mobilePhone')}|{
             'balance':balance.get('balance') if finite(balance.get('balance')) else None,
             'available_time':balance.get('availableTime') if finite(balance.get('availableTime')) and balance.get('availableTime')>=0 else None,
-            'session':session_record(active[0]) if len(active)==1 else None,
+            'session':session,
             'session_count':len(active),'statistics':self.statistics(uid)}
     def execute(self,cmd):
         uid=int(cmd['gizmo_user_id']);kind=cmd['kind'];payload=cmd['payload']
         self.guard()
+        if kind in ('session_lock','session_unlock'):
+            return self.session_locks.execute(cmd, locked=kind=='session_lock')
         if kind=='logout':
             active=[s for s in self.gizmo.sessions() if s.get('userId')==uid]
             if not active:return 'Сессия уже завершена'

@@ -1,7 +1,7 @@
 name: Build Windows Desk
 on:
   push:
-    branches: [arena/01a0d663-1shot, codex/desk-booking-fixes-20261204]
+    branches: [codex/desk-lock-pilot-104]
     paths: ['miniapp/**', 'index.html', 'tests/**', 'desktop/**', 'tests/test_*.py', 'tests/*browser.cjs', 'tests/*powershell.ps1', 'release/registration/**', '.github/workflows/windows-desk.yml']
   workflow_dispatch:
     inputs:
@@ -72,7 +72,7 @@ jobs:
       - name: Test manual reservation safety
         run: python -m unittest discover -s tests -p test_manual_controller.py
       - name: Test native bookings and arrival opt-in
-        run: python -m unittest tests.test_native_bookings tests.test_attended_seat
+        run: python -m unittest tests.test_native_bookings tests.test_attended_seat tests.test_session_locks
       - name: Test local backend configuration
         run: python -m unittest discover -s tests -p test_local_backend.py
       - name: Test strict registration
@@ -148,28 +148,3 @@ jobs:
             dist/1SHOT-Desk-Setup.exe.sha256
           retention-days: 30
           if-no-files-found: error
-  release:
-    # Single authorized 4.2.12 rollout from the tested candidate; ordinary pushes do not publish.
-    if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.publish) ||
-      (github.event_name == 'push' &&
-       github.ref == 'refs/heads/codex/desk-booking-fixes-20261204' &&
-       github.event.head_commit.message == 'Publish checked Desk 4.2.12 without automatic arrival release')
-    needs: [browser-regression, build]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: 1SHOT-Desk-Setup
-          path: setup
-      - name: Publish release for self-update
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          VERSION=$(python3 -c "from desktop.version import VERSION; print(VERSION)")
-          TAG="desk-v$VERSION"
-          if gh release view "$TAG" >/dev/null 2>&1; then echo "Release $TAG already exists; bump desktop/version.py"; exit 1; fi
-          gh release create "$TAG" setup/1SHOT-Desk-Setup.exe setup/1SHOT-Desk-Setup.exe.sha256 --target "$GITHUB_SHA" --title "1SHOT Desk $VERSION" --notes "Установщик 1SHOT Desk $VERSION. Уже установленный Desk обновится сам: Настройки → Обновление."
