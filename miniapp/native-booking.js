@@ -151,7 +151,9 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
    for (const rows of intervals.values()) rows.sort((a,b)=>ms(a.starts_at)-ms(b.starts_at));
    sample = {server:server + received - sent, received, expires:sent + Math.min(30000,data.valid_for_ms),
     intervals, hosts:new Map(data.hosts.map(h=>[h.host_id,h])),
-    instantLogin:data.instant_login===true, cancelStarted:data.cancel_started===true};
+    instantLogin:data.instant_login===true, cancelStarted:data.cancel_started===true,
+    selfCancelStarted:data.self_cancel_started===true,
+    remoteStartHosts:new Set(Array.isArray(data.remote_start_hosts)?data.remote_start_hosts:[])};
   }).catch(()=>{sample=null}).finally(()=>{
    pending=null;
    if (backend==='gizmo' && !container.hidden) setOptions();
@@ -271,8 +273,10 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
   get enabled() {return backend!=='desk'},
   get filtered() {return !!selected && valid(...selected)},
   isPlaying(id) {return playing(id)},
-  earlyStartStatus(id, startsAt) {
+  remoteStartStatus(id, startsAt, endsAt) {
    if (!fresh()) return 'unknown';
+   if (backend!=='gizmo' || !sample.remoteStartHosts.has(id)) return 'unsupported';
+   if (!Number.isFinite(ms(endsAt)) || ms(endsAt)<=today()) return 'expired';
    const now = today(), from = ms(startsAt);
    if (!Number.isFinite(from)) return 'unknown';
    if (playing(id)) return 'busy';
@@ -281,7 +285,10 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
    if (now < from && intervals(id).some(r => matches(r, now, from))) return 'reserved';
    return 'free';
   },
-  canCancelStarted(id) {return !!(fresh() && sample.cancelStarted && ['free','unavailable'].includes(sample.hosts.get(id)?.status) && !playing(id))},
+  canCancelStarted(id) {
+   return !!(fresh() && (sample.selfCancelStarted ||
+    sample.cancelStarted && ['free','unavailable'].includes(sample.hosts.get(id)?.status) && !playing(id)));
+  },
   canFindAnother(from,to) {return backend==='gizmo' && valid(slotCeil(ms(from)),slotFloor(ms(to)))},
   findAnother(from,to) {
    [start,end]=[slotCeil(ms(from)),slotFloor(ms(to))];

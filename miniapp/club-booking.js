@@ -3,8 +3,8 @@ window.clubV2=false;
 (() => {
  const state={host:null,mode:'arrival',kind:'range',part:'start',start:[18,0],end:[19,0],request:null,rows:[],busy:false,protocol:1,forFriend:false,account:null,accountTime:null};
  const statusNames={requested:'Ждём тебя',waiting:'ПК пока занят · освободим к приходу',holding:'ПК ждёт тебя',checkin_pending:'Входим в аккаунт…',in_session:'Ты в игре',attention:'Подойди к администратору',cancel_requested:'Снимаем бронь',cancelled:'Отменена',expired:'Время ожидания истекло',completed:'Завершена'};
- const nativeStatuses={queued:'Оформляем бронь…',creating:'Оформляем бронь…',confirmed:'Бронь подтверждена',cancel_queued:'Отменяем бронь…',cancelling:'Отменяем бронь…',review:'Уточните бронь у администратора',failed:'Не удалось забронировать'};
- const terminal=new Set(['cancelled','expired','completed','failed']);
+ const nativeStatuses={queued:'Оформляем бронь…',creating:'Оформляем бронь…',confirmed:'Бронь подтверждена',start_queued:'Запрос на вход отправлен',starting:'Клуб запускает сеанс…',attended:'Вход подтверждён, бронь снята',cancel_queued:'Отменяем бронь…',cancelling:'Отменяем бронь…',review:'Результат операции пока неизвестен',failed:'Не удалось забронировать'};
+ const terminal=new Set(['cancelled','expired','completed','attended','failed']);
  const sheet=document.createElement('dialog');sheet.id='club-booking';sheet.className='club-booking-dialog';
  sheet.innerHTML=`<div class="club-sheet-head"><span id="club-pc">БРОНЬ</span><button type="button" id="club-close" aria-label="Закрыть"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div><div id="club-create"><div class="bk-hero"><span class="bk-room" id="bk-room"></span><h2 id="bk-title"></h2><p class="bk-specs" id="bk-specs"></p></div><button type="button" class="bk-now" data-mode="instant" id="instant-mode" hidden><span><b>Войти сейчас</b><small>Уже в клубе? Садись, аккаунт откроется сам</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button><div class="bk-later"><div class="bk-label-row"><p class="bk-label" id="bk-label">Забронировать</p><button type="button" class="bk-all-open" id="bk-all-open" aria-label="Все время" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></div><div class="bk-slots" id="bk-slots" role="listbox" aria-label="Когда придёшь"></div><div class="bk-all" id="bk-all" hidden></div></div><p id="club-rules" class="club-note"></p><button id="club-submit" class="btn-main">Забронировать</button></div><div id="club-mine" hidden></div><p id="club-error" role="alert"></p><a class="club-help" href="tel:+74955837811">Если нужна помощь: +7 (495) 583-78-11</a>`;
  document.body.append(sheet);
@@ -159,13 +159,9 @@ window.clubV2=false;
      const btn=add('button','Другой ПК на это время','club-cancel');
      btn.onclick=()=>native.findAnother(b.starts_at,b.ends_at);
     }
-    if(b.status==='queued'||(b.status==='confirmed'&&Date.parse(b.ends_at)>Date.now()
-      && (Date.parse(b.starts_at)>Date.now()||native.canCancelStarted(b.host_id)))){
+    if(canNativeCancel(b)){
      const btn=add('button','Отменить бронь','club-cancel');
      btn.onclick=async()=>{if(await uiConfirm('Отменить бронь '+hostName(b.host_id)+'?',{ok:'Отменить бронь',danger:true}))action(btn,'native_cancel',{id:b.id})};
-    }
-    if(b.status==='confirmed'&&Date.parse(b.starts_at)<=Date.now()&&Date.parse(b.ends_at)>Date.now()&&!native.canCancelStarted(b.host_id)){
-     add('p',native.isPlaying(b.host_id)?'На ПК уже идёт игра.':'Отмена сейчас недоступна. Обратись к администратору.','club-note');
     }
     box.append(card);return;
    }
@@ -247,18 +243,26 @@ window.clubV2=false;
  waitArt.querySelector('#ms-screen').remove();
  waitArt.insertAdjacentHTML('beforeend','<g class="wait-clock" fill="none" stroke="#a3ff10" stroke-width="2.3" stroke-linecap="round"><circle cx="100" cy="76" r="13"/><path d="M100 68v8l6 3"/><circle cx="67" cy="90" r="1"/><circle cx="133" cy="90" r="1"/></g>');
  waitScreen.querySelector('.wait-scene').append(waitArt);
- const waitHelp=document.createElement('dialog');waitHelp.className='bk-welcome wait-help';
- waitHelp.innerHTML='<p class="bkw-tag">1SHOT / СТАРТ</p><h2 class="bkw-title">Заходи в игру</h2><p class="bkw-note"></p><form method="dialog"><button class="btn-main">Понятно</button></form>';
- document.body.append(waitHelp);
  const waitDate=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short'});
  const waitStorage='1shot.waitingBooking';
  const waitOwner=()=>profile?.telegram_id&&profile?.gizmo_user_id?profile.telegram_id+':'+profile.gizmo_user_id:'';
- const nativeWait=new Set(['queued','creating','confirmed','cancel_queued','cancelling','review']);
+ const nativeWait=new Set(['queued','creating','confirmed','start_queued','starting','cancel_queued','cancelling','review']);
+ const startPending=new Set(['start_queued','starting']);
  const legacyWait=new Set(['requested','waiting','holding','checkin_pending','attention','cancel_requested','release_requested']);
  const waitPending=new Set(['cancel_queued','cancelling','cancel_requested']);
- let waitOwnerKey='',knownBooking=null,waitVerified=false,waitBusy=false,waitFocus='';
+ let waitOwnerKey='',knownBooking=null,waitVerified=false,waitBusy=false,waitFocus='',waitIntent='';
+ function awaitingSessionView(b){
+  if(!b.native||b.status!=='attended')return false;
+  const changed=Date.parse(b.changed_at),snap=Date.parse(state.accountTime);
+  // A booking receipt and the guest's account snapshot can arrive in either order. Do not
+  // flash the hall between them; a subsequent fresh empty account can also confirm logout.
+  if(!Number.isFinite(changed))return false;
+  if(accountFresh()&&(state.account?.session||snap>=changed+15000))return false;
+  return knownBooking?.id===b.id||Date.now()-changed<45000;
+ }
  function isWaiting(b){
-  if(b.native)return nativeWait.has(b.status)&&(!(Date.parse(b.ends_at)<=Date.now())||waitPending.has(b.status));
+  if(b.native)return awaitingSessionView(b)||nativeWait.has(b.status)&&
+   (Date.parse(b.ends_at)>Date.now()||waitPending.has(b.status)||startPending.has(b.status)||b.status==='review');
   return !b.instant&&legacyWait.has(b.status);
  }
  function rememberWait(booking,verified){
@@ -267,51 +271,62 @@ window.clubV2=false;
    if(booking)localStorage.setItem(waitStorage,JSON.stringify({owner:waitOwnerKey,booking:{
     id:booking.id,host_id:booking.host_id,native:!!booking.native,status:booking.status,
     starts_at:booking.starts_at,ends_at:booking.ends_at,hold_until:booking.hold_until,
-    mode:booking.mode,duration_kind:booking.duration_kind,protocol:booking.protocol,for_friend:booking.for_friend
+    mode:booking.mode,duration_kind:booking.duration_kind,protocol:booking.protocol,for_friend:booking.for_friend,changed_at:booking.changed_at
    }}));
    else if(JSON.parse(localStorage.getItem(waitStorage)||'null')?.owner===waitOwnerKey)localStorage.removeItem(waitStorage);
   }catch{}
  }
  function syncWaitOwner(){
   const key=waitOwner();if(waitOwnerKey===key)return;
+  if(waitOwnerKey){state.account=null;state.accountTime=null}
   waitOwnerKey=key;knownBooking=null;waitVerified=false;waitFocus='';$('wait-error').textContent='';
   try{
    const saved=JSON.parse(localStorage.getItem(waitStorage)||'null');
-   if(key&&saved?.owner===key&&saved.booking?.id&&isWaiting(saved.booking))knownBooking=saved.booking;
+   if(key&&saved?.owner===key&&saved.booking?.id){
+    knownBooking=saved.booking;
+    if(!isWaiting(knownBooking))knownBooking=null;
+   }
   }catch{}
  }
  function acceptWaitRows(legacy,nativeRows){
   const origin=knownBooking?.native?nativeRows:legacy;
   const own=[...(nativeRows||[]),...(legacy||[])].filter(isWaiting);
   const updated=origin?.find(b=>knownBooking&&b.id===knownBooking.id);
+  const cancelled=updated?.status==='cancelled'&&waitPending.has(knownBooking?.status);
   if(updated&&isWaiting(updated))rememberWait(updated,true);
+  else if(!updated&&knownBooking?.native&&(startPending.has(knownBooking.status)||waitPending.has(knownBooking.status))){
+   // An omitted pending row is not confirmation of success, failure, or cancellation.
+   waitVerified=false;
+  }
   else if(own.length)rememberWait(own[0],true);
   else if(origin)rememberWait(null,true);
   else if(knownBooking)waitVerified=false;
   renderWait();
+  if(cancelled)toast('Бронь на '+hostName(updated.host_id)+' отменена','ok');
  }
  function lockedByBooking(){syncWaitOwner();return !!knownBooking&&isWaiting(knownBooking)}
  function canWaitStart(b){
   if(!waitVerified||b.host_id==='1')return false;
-  if(b.native){
-   const now=Date.now(),from=Date.parse(b.starts_at);
-   return b.status==='confirmed'&&Number.isFinite(from)&&Date.parse(b.ends_at)>now&&
-    (from<=now||native.earlyStartStatus(b.host_id,b.starts_at)==='free');
-  }
+  if(b.native)return !state.account?.session&&b.status==='confirmed'&&native.remoteStartStatus(b.host_id,b.starts_at,b.ends_at)==='free';
   return b.status==='holding'&&!b.for_friend&&b.protocol>=2&&['free','reserved'].includes(liveHostStatus(hostsData[b.host_id]));
+ }
+ function canNativeCancel(b){
+  const now=Date.now();
+  return b.status==='queued'||b.status==='confirmed'&&Date.parse(b.ends_at)>now&&
+   (Date.parse(b.starts_at)>now||native.canCancelStarted(b.host_id));
  }
  function canWaitCancel(b){
   if(!waitVerified)return false;
-  return b.native?b.status==='queued'||b.status==='confirmed'&&(Date.parse(b.starts_at)>Date.now()||native.canCancelStarted(b.host_id)):
+  return b.native?canNativeCancel(b):
    ['requested','waiting','holding','attention','checkin_pending','release_requested'].includes(b.status);
  }
  function renderWait(){
   const waiting=lockedByBooking()&&!state.account?.session;
   const changed=waitScreen.hidden===waiting;
   waitScreen.hidden=!waiting;$('app').classList.toggle('booking-wait-mode',waiting);
-  if(!waiting){if(waitHelp.open)waitHelp.close();return}
+  if(!waiting)return;
   const b=knownBooking,set=(id,value)=>{const node=$(id);if(node.textContent!==value)node.textContent=value};
-  const started=Date.parse(b.starts_at)<=Date.now(),cancelling=waitPending.has(b.status);
+  const started=Date.parse(b.starts_at)<=Date.now(),cancelling=waitPending.has(b.status),starting=startPending.has(b.status),attended=b.native&&b.status==='attended';
   if(changed||waitFocus!==b.id){
    waitFocus=b.id;$('wait-error').textContent='';pickSeat(null);window.hallMotion?.cancel();
    if(sheet.open)sheet.close();
@@ -322,43 +337,57 @@ window.clubV2=false;
   const fromDay=Number.isFinite(from)?waitDate.format(from):'',endDay=Number.isFinite(ends)?waitDate.format(ends):'';
   set('wait-time',b.mode==='arrival'&&b.hold_until?'До '+fmt(b.hold_until)+' МСК':
    fromDay?fromDay+' · '+fmt(from)+(endDay?'–'+(endDay===fromDay?'':endDay+' · ')+fmt(ends):'')+' МСК':'');
-  set('wait-title',cancelling?'Снимаем бронь':'Ждём тебя');
-  set('wait-status',cancelling?'Ждём подтверждения отмены от клуба.':
+  set('wait-title',cancelling?'Снимаем бронь':starting?'Запускаем сеанс':attended?'Сеанс запущен':'Ждём тебя');
+  set('wait-status',waitIntent&&!cancelling&&!starting&&!attended?(waitIntent==='start'?'Отправляем запрос на вход…':'Отправляем запрос на отмену…'):
+   cancelling?'Ждём подтверждения отмены от клуба.':
    !waitVerified?'Проверяем бронь. Если нет связи, попробуй чуть позже.':
    b.native?nativeStatuses[b.status]||'Бронь в клубе':statusNames[b.status]||'Бронь в клубе');
-  const early=b.native&&b.status==='confirmed'&&!started;
-  const earlyStatus=early&&waitVerified?native.earlyStartStatus(b.host_id,b.starts_at):null;
+  const startStatus=b.native&&b.status==='confirmed'&&waitVerified?native.remoteStartStatus(b.host_id,b.starts_at,b.ends_at):null;
   set('wait-hint',cancelling?'Карта вернётся, когда клуб подтвердит отмену.':
-   ['review','attention'].includes(b.status)?'Обратись к администратору клуба.':
-   earlyStatus==='free'?'Пришёл раньше? Попробуй войти на ПК сейчас. Время брони не изменится.':
-   ['busy','reserved'].includes(earlyStatus)?'ПК пока занят. Бронь остаётся на '+fmt(b.starts_at)+' МСК.':
-   earlyStatus==='unavailable'?'ПК пока недоступен. Если ты уже в клубе, подойди к администратору.':
-   earlyStatus==='unknown'?'Не видим свежий статус ПК. Бронь на месте.':
-   b.native&&b.status==='confirmed'&&started&&!canWaitCancel(b)?'Для отмены после начала брони обратись к администратору.':
+   starting?'Не нужно нажимать ещё раз. Бронь снимется после входа в аккаунт.':
+   attended?'Обновляем данные твоего сеанса…':
+   b.native&&b.message?clubText(b.message):
+   ['review','attention'].includes(b.status)?'Результат операции пока не подтверждён. Повторно запрос не отправляем.':
+   startStatus==='free'?(started?'Уже за этим ПК? Запусти сеанс в своём аккаунте.':'Пришёл раньше? ПК свободен. Можно запустить сеанс сейчас.'):
+   startStatus==='busy'?'ПК сейчас занят. Чужой сеанс не прервётся.':
+   startStatus==='reserved'?'До твоего времени на ПК есть другая бронь.':
+   startStatus==='unsupported'?'Удалённый запуск на этом ПК пока недоступен. Твоя бронь сохранена.':
+   startStatus==='unavailable'?'ПК пока недоступен для запуска. Бронь сохранена.':
+   startStatus==='unknown'?'Не видим свежий статус ПК. Бронь сохранена.':
    !b.native&&b.status==='holding'&&!(b.protocol>=2)?'Введи код из клуба в разделе «Мои брони».':'Чтобы снова увидеть карту, отмени бронь.');
   $('wait-start').disabled=waitBusy||!canWaitStart(b);
   $('wait-cancel').disabled=waitBusy||!canWaitCancel(b);
  }
  async function waitAction(kind){
-  const b=knownBooking;
-  if(waitBusy||!b||(kind==='start'?!canWaitStart(b):!canWaitCancel(b)))return;
-  if(kind==='start'&&b.native){
-   const early=Date.parse(b.starts_at)>Date.now();
-   waitHelp.querySelector('.bkw-note').textContent='Подойди к '+hostName(b.host_id)+' и войди в свой аккаунт в Gizmo на компьютере. '+(early?'Если Gizmo пока не пускает, попроси администратора помочь. Твоя бронь по-прежнему с '+fmt(b.starts_at)+' МСК.':'Если экран заблокирован, попроси администратора помочь.');
-   if(!waitHelp.open)waitHelp.showModal();return;
-  }
-  const cancel=kind==='cancel';
-  if(!await uiConfirm(cancel?'Отменить бронь '+hostName(b.host_id)+'?':`Начать сеанс на ${hostName(b.host_id)}?`,{ok:cancel?'Отменить бронь':'Запустить',danger:cancel}))return;
-  if(waitBusy||knownBooking?.id!==b.id||(cancel?!canWaitCancel(knownBooking):!canWaitStart(knownBooking)))return;
-  waitBusy=true;$('wait-error').textContent='';renderWait();
+  syncWaitOwner();
+  const b=knownBooking,owner=waitOwnerKey,cancel=kind==='cancel';
+  if(waitBusy||!owner||!b||(cancel?!canWaitCancel(b):!canWaitStart(b)))return;
+  const host=hostName(b.host_id);
+  if(!await uiConfirm(cancel?'Отменить бронь '+host+'?':`Начать сеанс на ${host}? Ты войдёшь в свой аккаунт на этом ПК. Игровое время начнётся при входе.`,{ok:cancel?'Отменить бронь':'Запустить',danger:cancel}))return;
+  if(waitBusy||owner!==waitOwner()||knownBooking?.id!==b.id||(cancel?!canWaitCancel(knownBooking):!canWaitStart(knownBooking)))return;
+  waitBusy=true;waitIntent=kind;$('wait-error').textContent='';renderWait();
+  const op=cancel?(b.native?'native_cancel':'cancel'):(b.native?'native_start':'enter');
   try{
-   const pendingRead=fetching;
-   await call(cancel?(b.native?'native_cancel':'cancel'):'enter',{id:b.id});
-   if(pendingRead)await pendingRead;
-   if(knownBooking?.id===b.id)rememberWait({...knownBooking,status:cancel?(b.native?'cancel_queued':'cancel_requested'):'checkin_pending'},true);
+   await call(op,{id:b.id});
+   if(fetching)await fetching; // Discard any list read that started before the acknowledgement.
+   waitIntent='';
+   if(owner!==waitOwner())return;
+   if(knownBooking?.id===b.id&&knownBooking.status===b.status)rememberWait({...knownBooking,
+    status:cancel?(b.native?'cancel_queued':'cancel_requested'):(b.native?'start_queued':'checkin_pending')},true);
    await refresh();
-  }catch(e){$('wait-error').textContent=clubText(e.message)||'Не получилось. Попробуй ещё раз.'}
-  finally{waitBusy=false;renderWait()}
+  }catch(e){
+   waitIntent='';
+   if(owner===waitOwner()&&knownBooking?.id===b.id){
+    waitVerified=false;bundleCache=null;
+    const message=clubText(e.message);
+    $('wait-error').textContent=/^(?:HTTP (?:4\d\d): |Ошибка сервера \(4\d\d\))/.test(message)?message.replace(/^HTTP 4\d\d: /,''):'Нет подтверждения от клуба. Проверяем состояние брони.';
+    // A lost response is not a failed command. Re-read only, never re-submit the login.
+    if(fetching)await fetching;
+    await refresh();
+    if(knownBooking?.id===b.id&&(startPending.has(knownBooking.status)||waitPending.has(knownBooking.status)))$('wait-error').textContent='';
+   }
+  }
+  finally{waitBusy=false;waitIntent='';renderWait()}
  }
  $('wait-start').onclick=()=>waitAction('start');
  $('wait-cancel').onclick=()=>waitAction('cancel');
@@ -473,8 +502,10 @@ window.clubV2=false;
  async function command(kind,payload){return call('command',{kind,payload,request_id:crypto.randomUUID()})}
  async function refreshAccount(){
   if(document.hidden||state.protocol<2||accountPending||!profile||!tg?.initData)return;accountPending=true;
+  const owner=waitOwner();
   try{
-   const res=await call('account');state.account=res.account?.data||null;state.accountTime=res.account?.updated_at;
+   const res=await call('account');if(owner!==waitOwner())return;
+   state.account=res.account?.data||null;state.accountTime=res.account?.updated_at;
    const data=state.account;
    if(data){
     const stats=$('profile-stats');if(stats){stats.replaceChildren();const stat=document.createElement('p');stat.textContent='Игровое время';const value=document.createElement('strong');value.textContent=Number.isFinite(data.statistics?.hours)?data.statistics.hours.toLocaleString('ru-RU',{maximumFractionDigits:1})+' ч':'Нет данных';stat.append(value);stats.append(stat);if($('ps-hours'))$('ps-hours').textContent=Number.isFinite(data.statistics?.hours)?Math.round(data.statistics.hours)+'h':'—';$('stats-period').textContent=data.statistics?.from&&data.statistics?.to?'Период · '+new Date(data.statistics.from).toLocaleDateString('ru-RU')+' — '+new Date(data.statistics.to).toLocaleDateString('ru-RU'):'Ожидаем статистику клуба';}

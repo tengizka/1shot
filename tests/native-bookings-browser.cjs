@@ -15,7 +15,8 @@ const assert=require('node:assert/strict');
   const chosen=id=>page.locator(`#gizmo-${id} button[aria-pressed=true]`);
   const hosts=[{host_id:'104',status:'free'},{host_id:'105',status:'free'},{host_id:'106',status:'busy',free_at:at(0.5)}];
   const reservations=[{host_id:'105',starts_at:at(2),ends_at:at(4)}];
-  let rows=[],creates=[],instantStarts=[],cancels=[],scheduleReady=true, listAvailable=true, writes=[];
+  let rows=[],creates=[],instantStarts=[],cancels=[],starts=[],scheduleReady=true,listAvailable=true,writes=[];
+  let remoteHosts=['104'],selfCancel=true,session=null,loseStartResponse=false,rejectStart=false;
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{
@@ -40,12 +41,19 @@ const assert=require('node:assert/strict');
    if(!['capabilities','state','list','account','native_schedule','native_list'].includes(body.action))writes.push(body.action);
    switch(body.action){
     case 'capabilities':return route.fulfill({json:bookingBackend});
-    case 'state':return route.fulfill({json:{...bookingBackend,hosts:live,bookings:[]}});
-    case 'native_schedule':return route.fulfill({json:{ready:scheduleReady,instant_login:true,cancel_started:true,server_time:at(0),valid_for_ms:30000,hosts,reservations}});
+    case 'state':return route.fulfill({json:{...bookingBackend,hosts:live,bookings:[],
+     account:{updated_at:at(0),data:{username:'Guest',session}}}});
+    case 'native_schedule':return route.fulfill({json:{ready:scheduleReady,instant_login:true,cancel_started:false,self_cancel_started:selfCancel,remote_start_hosts:remoteHosts,server_time:at(0),valid_for_ms:30000,hosts,reservations}});
     case 'create_v2':instantStarts.push(body);return route.fulfill({status:201,json:{booking_id:'quick-entry'}});
     case 'native_list':return listAvailable ? route.fulfill({json:{bookings:rows}}) : route.fulfill({status:503,json:{error:'Временный сбой'}});
     case 'native_create':
      creates.push(body);rows=[{...body,status:'queued'}];return route.fulfill({status:202,json:{id:body.id,status:'queued'}});
+    case 'native_start':
+     starts.push(body);
+     if(rejectStart)return route.fulfill({status:409,json:{error:'ПК успели занять. Твоя бронь сохранена.'}});
+     rows=rows.map(r=>({...r,status:'start_queued',changed_at:at(0)}));
+     if(loseStartResponse){loseStartResponse=false;return route.abort();}
+     return route.fulfill({status:202,json:{id:body.id,status:'start_queued'}});
     case 'native_cancel':
      cancels.push(body.id);
      rows=rows.map(r=>({...r,status:'cancel_queued'}));return route.fulfill({json:{ok:true}});
@@ -108,17 +116,19 @@ const assert=require('node:assert/strict');
   const startButton=page.locator('#wait-start');
   await screen.getByText('Пришёл раньше?',{exact:false}).waitFor();
   await startButton.click();
-  const earlyHelp=page.locator('.wait-help[open]');
-  await earlyHelp.getByText(/войди в свой аккаунт в Gizmo.*по-прежнему с 16:30/).waitFor();
-  assert.deepEqual(writes,['native_create'],'early start is only on-PC sign-in guidance');
-  await earlyHelp.getByRole('button').click();
-  assert.equal(await screen.isVisible(),true,'original booking remains visible');
+  assert.match(await page.locator('#ui-confirm p').innerText(),/Игровое время/);
+  await page.locator('#ui-confirm .ui-confirm-cancel').click();
+  assert.deepEqual(writes,['native_create'],'dismissing the login confirmation has no side effects');
+  remoteHosts=[];await update();
+  await screen.getByText(/Удалённый запуск на этом ПК пока недоступен/).waitFor();
+  assert.equal(await startButton.isDisabled(),true,'old or non-participating worker has no remote control');
+  remoteHosts=['104'];
   hosts[0].status='busy';await update();
-  await screen.getByText(/ПК пока занят/).waitFor();
+  await screen.getByText(/ПК сейчас занят/).waitFor();
   assert.equal(await startButton.isDisabled(),true);
   hosts[0].status='free';reservations.push({host_id:'104',starts_at:at(0.25),ends_at:at(0.5)});
   await update();
-  await page.waitForFunction(()=>window.nativeBooking?.earlyStartStatus('104',new Date(Date.now()+30*60000).toISOString())==='reserved');
+  await screen.getByText(/есть другая бронь/).waitFor();
   assert.equal(await startButton.isDisabled(),true,'previous reservation still owns the early interval');
   reservations.pop();scheduleReady=false;await update();
   await screen.getByText(/Не видим свежий статус ПК/).waitFor();
@@ -139,21 +149,52 @@ const assert=require('node:assert/strict');
   assert.equal(await startButton.isDisabled(),true,'cannot start early with only a cached booking');
   listAvailable=true;await page.evaluate(()=>dispatchEvent(new Event('club:resume')));
   await screen.getByText('Бронь подтверждена',{exact:true}).waitFor();
-  await page.clock.fastForward(31*60000);
-  await page.locator('#wait-start').click();
-  await page.locator('.wait-help[open]').getByText(/войди в свой аккаунт в Gizmo/).waitFor();
-  assert.equal(instantStarts.length,0,'native booking sends no generic entry request');
-  await page.locator('.wait-help button').click();
-  // Fresh fixture reports time in the interval so the supported cancellation can be started.
-  await page.clock.setSystemTime(now);
-  await page.evaluate(()=>dispatchEvent(new Event('club:resume')));
+  // A definite refusal preserves the booking and shows why; only a new deliberate tap retries.
+  rejectStart=true;await startButton.click();await page.locator('#ui-confirm .ok').click();
+  await screen.getByText('ПК успели занять. Твоя бронь сохранена.',{exact:true}).waitFor();
+  assert.equal(await page.locator('#session-screen').isHidden(),true);
+  assert.equal(await page.locator('#hall-area').isVisible(),false);
+  rejectStart=false;
+  // The host really gets a booking-scoped request; a lost POST reply must never replay it.
+  loseStartResponse=true;await startButton.click();await page.locator('#ui-confirm .ok').click();
+  await screen.getByText('Запрос на вход отправлен',{exact:true}).waitFor();
+  assert.equal(await startButton.isDisabled(),true);assert.equal(await page.locator('#wait-cancel').isDisabled(),true);
+  assert.deepEqual(starts.map(s=>s.id),[creates[0].id,creates[0].id]);
+  assert.deepEqual(Object.keys(starts[0]).sort(),['action','id','initData'],'no client-selected host/user or arbitrary command');
+  assert.equal(instantStarts.length,0,'native booking does not send an unscoped instant login');
+  const pendingRows=rows;rows=[];await update();
+  await screen.getByText('Проверяем бронь.',{exact:false}).waitFor();
+  assert.equal(await page.locator('#hall-area').isVisible(),false,'omitted pending row is not a cancellation');
+  assert.equal(await startButton.isEnabled(),false);
+  rows=pendingRows.map(r=>({...r,status:'starting'}));await update();
+  await screen.getByText('Клуб запускает сеанс…',{exact:true}).waitFor();
+  assert.equal(await page.locator('#hall-area').isVisible(),false);
+  rows=rows.map(r=>({...r,status:'attended',changed_at:at(0)}));await update();
+  await screen.getByText('Вход подтверждён, бронь снята',{exact:true}).waitFor();
+  assert.equal(await page.locator('#hall-area').isVisible(),false,'wait for account snapshot after attendance receipt');
+  assert.equal(await page.locator('#session-screen').isVisible(),false);
+  assert.equal(starts.length,2,'one refused and one deliberately resubmitted; ambiguous acceptance is not replayed');
+  session={host_id:'104',key:'test-session'};await update();
+  await page.locator('#session-screen').getByText('ПК 104',{exact:true}).waitFor();
+  assert.equal(await screen.isHidden(),true);assert.equal(await page.locator('#hall-area').isVisible(),false);
+
+  // The same guest's next confirmed booking can be cancelled while another person uses the PC.
+  session=null;hosts[0].status='busy';selfCancel=false;
+  rows=[{...creates[0],id:'00000000-0000-4000-b000-000000000001',starts_at:at(-0.5),status:'confirmed',changed_at:at(0)}];
+  await update();await screen.getByText(/ПК сейчас занят/).waitFor();
+  assert.equal(await page.locator('#wait-cancel').isDisabled(),true,'older incapable worker: do not promise a result');
+  selfCancel=true;await update();
+  await page.waitForFunction(()=>!document.getElementById('wait-cancel').disabled);
   await page.locator('#wait-cancel').click();await page.locator('#ui-confirm .ok').click();
   await screen.getByText('Снимаем бронь',{exact:true}).waitFor();
   assert.equal(await page.locator('#hall-area').isHidden(),true,'accepted cancellation is not confirmed cancellation');
-  assert.equal(cancels.length,1);
+  assert.deepEqual(cancels,[rows[0].id]);
+  assert.equal(instantStarts.length,0);assert.equal(writes.includes('command'),false,'never stop any active session to cancel a booking');
+  hosts[0].status='free';
   rows=rows.map(r=>({...r,status:'cancelled'}));
   await page.evaluate(()=>dispatchEvent(new Event('club:resume')));
   await screen.waitFor({state:'hidden'});await page.locator('#hall-area').waitFor();
+  assert.match(await page.locator('#toasts').innerText(),/Бронь на ПК 104 отменена/);
   await page.locator('#nav-hall').click();
   scheduleReady=false;
   await page.locator('[data-hid="105"]').click();
@@ -174,6 +215,6 @@ const assert=require('node:assert/strict');
   assert.equal(instantStarts[0].mode,'instant');
   assert.equal(instantStarts[0].for_friend,false);
   assert.deepEqual(errors,[]);
-  console.log('Native booking PASS: waiting and start guidance, cancellation confirmation, reload/503, explicit slots, midnight, shortening and stale calendar.');
+  console.log('Native booking PASS: early booking-scoped remote login, ambiguous ACK/reload protection, confirmed session handoff, self-cancel during slot, unsupported hosts, explicit slots and stale calendar.');
  } finally {await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

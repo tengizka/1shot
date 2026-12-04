@@ -52,11 +52,17 @@ Deno.serve(async req=>{
    if(profileError)throw profileError;
    if(!me?.gizmo_user_id)return json({bookings:[]});
    const {data,error}=await client.from('club_native_bookings')
-    .select('id,host_id,starts_at,ends_at,status,message,created_at,changed_at')
+    .select('id,host_id,starts_at,ends_at,status,message,created_at,changed_at,remote_phase,cancel_when_created')
     .eq('telegram_id',user).eq('gizmo_user_id',me.gizmo_user_id).order('created_at',{ascending:false}).limit(20);
    if(error)throw error;
    const now=Date.now();
-   const rows=(data||[]).map((row:{status:string;starts_at:string;created_at:string;changed_at:string})=>{
+   const rows=(data||[]).map(({remote_phase,cancel_when_created,...row}:{remote_phase:string|null;cancel_when_created:boolean;status:string;starts_at:string;created_at:string;changed_at:string})=>{
+    if(row.status==='review'&&remote_phase){
+     if(remote_phase==='queued')return {...row,status:'start_queued'};
+     if(['login_sent','remove_sent'].includes(remote_phase))return {...row,status:'starting'};
+    }
+    if(row.status==='completed'&&remote_phase==='done')return {...row,status:'attended'};
+    if(row.status==='creating'&&cancel_when_created&&Date.parse(row.changed_at)>now-90000)return {...row,status:'cancel_queued'};
     if(row.status==='queued'&&(Date.parse(row.created_at)<=now-120000||Date.parse(row.starts_at)<=now)){
      return {...row,status:'failed',message:'Время обработки заявки истекло'};
     }
@@ -67,8 +73,13 @@ Deno.serve(async req=>{
    });
    return json({bookings:rows});
   }
-  if(b.action==='native_create'||b.action==='native_cancel'){
+  if(b.action==='native_create'||b.action==='native_cancel'||b.action==='native_start'){
    if(typeof b.id!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(b.id))return json({error:'Некорректная заявка'},400);
+   if(b.action==='native_start'){
+    const {data,error}=await client.rpc('club_native_start',{p_user:user,p_id:b.id});
+    if(error)throw error;
+    return json(data,202);
+   }
    if(b.action==='native_cancel'){
     const {data,error}=await client.rpc('club_native_cancel',{p_user:user,p_id:b.id});
     if(error)throw error;

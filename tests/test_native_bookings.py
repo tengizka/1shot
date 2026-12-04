@@ -1,8 +1,8 @@
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import Mock
 
-from desktop.native_bookings import NativeBookings, utcnow
+from desktop.native_bookings import GIZMO_TIMEZONE, NativeBookings, utcnow
 from desktop.services import ApiError, LegacyBridge
 
 
@@ -16,19 +16,22 @@ class NativeBookingTests(unittest.TestCase):
         }
         self.row = {
             "id": 52, "note": "1SHOT app request=abc", "userId": 88, "hosts": [{"hostId": 37}],
-            "users": [{"userId": 88}], "status": 0, "date": start.isoformat(), "endDate": end.isoformat(),
+            "users": [{"userId": 88}], "status": 0, "date": start.astimezone(GIZMO_TIMEZONE).replace(tzinfo=None).isoformat(),
+            "endDate": end.astimezone(GIZMO_TIMEZONE).replace(tzinfo=None).isoformat(),
         }
         self.gizmo = Mock()
         self.gizmo.hosts.return_value = [{"id": 37, "number": 105, "state": 0}]
         self.gizmo.sessions.return_value = []
         self.cloud = Mock()
+        self.cloud.desk.return_value = {"ok": True}
         self.worker = NativeBookings(self.gizmo, self.cloud, LegacyBridge(self.gizmo, self.cloud, None), 0, 60)
         self.records = []
         self.gizmo.request.side_effect = self.respond
 
     def respond(self, method, path, **kwargs):
         if method == "GET" and path == "reservations":
-            return self.records[kwargs["params"]["Skip"]:]
+            self.assertEqual(kwargs["params"], {"Status": 0, "Take": 3000})
+            return self.records[:]
         if method == "PUT" and path == "reservations":
             self.records.append(self.row)
             return self.row["id"]
@@ -46,8 +49,39 @@ class NativeBookingTests(unittest.TestCase):
         self.assertEqual(self.worker.create(self.job), {"status": "confirmed", "gizmo_id": 52})
         put = next(call for call in self.gizmo.request.call_args_list if call.args == ("PUT", "reservations"))
         self.assertEqual(put.kwargs["params"]["Duration"], 120)
+        self.assertEqual(put.kwargs["params"]["Date"], self.row["date"])
         self.assertEqual(put.kwargs["params"]["Hosts[0].HostId"], 37)
         self.assertEqual(self.worker.cancel(self.job), {"status": "cancelled"})
+
+    def test_started_reservation_can_only_be_cancelled_before_play(self):
+        started = utcnow().replace(microsecond=0) - timedelta(minutes=5)
+        self.job["starts_at"] = started.isoformat()
+        self.row["date"] = started.astimezone(GIZMO_TIMEZONE).replace(tzinfo=None).isoformat()
+        self.records.append(self.row)
+        self.gizmo.sessions.return_value = [{"hostId": 37}]
+        self.assertEqual(self.worker.cancel(self.job)["status"], "confirmed")
+        self.assertTrue(all(call.args[0] == "GET" for call in self.gizmo.request.call_args_list))
+        self.gizmo.sessions.return_value = []
+        self.assertEqual(self.worker.cancel(self.job), {"status": "cancelled"})
+
+    def test_create_accepts_decimal_string_ids_from_gizmo(self):
+        for reply in ("52", {"id": "52"}):
+            with self.subTest(reply=reply):
+                self.records.clear()
+
+                def respond(method, path, **kwargs):
+                    result = self.respond(method, path, **kwargs)
+                    return reply if (method, path) == ("PUT", "reservations") else result
+
+                self.gizmo.request.side_effect = respond
+                self.assertEqual(self.worker.create(self.job), {"status": "confirmed", "gizmo_id": 52})
+
+    def test_moscow_wall_time_matches_explicit_utc(self):
+        from desktop.native_bookings import gizmo_timestamp
+        self.assertEqual(gizmo_timestamp("2026-11-29T17:00:00"),
+                         datetime.fromisoformat("2026-11-29T14:00:00+00:00"))
+        self.assertEqual(gizmo_timestamp("2026-11-29T14:00:00Z"),
+                         gizmo_timestamp("2026-11-29T17:00:00"))
 
     def test_new_manual_booking_blocks_before_put_and_hides_personal_data(self):
         self.records.append(dict(self.row, id=70, userId=77, note="confidential", contactPhone="secret"))
@@ -62,6 +96,18 @@ class NativeBookingTests(unittest.TestCase):
         self.gizmo.sessions.return_value = []
         calendar, _, _ = self.worker.observe()
         self.assertEqual(calendar["hosts"], [{"host_id": "105", "status": "busy"}])
+        self.assertEqual(self.worker.create(self.job)["status"], "failed")
+        self.assertTrue(all(call.args[0] == "GET" for call in self.gizmo.request.call_args_list))
+
+    def test_active_session_blocks_booking_even_for_a_later_start(self):
+        self.gizmo.sessions.return_value = [{"hostNumber": 105, "userId": 99}]
+        calendar, _, _ = self.worker.observe()
+        self.assertEqual(calendar["hosts"], [{"host_id": "105", "status": "busy"}])
+        self.assertEqual(self.worker.create(self.job)["status"], "failed")
+        self.assertTrue(all(call.args[0] == "GET" for call in self.gizmo.request.call_args_list))
+
+    def test_session_started_after_calendar_read_blocks_write(self):
+        self.gizmo.sessions.side_effect = [[], [{"hostNumber": 105, "userId": 99}]]
         self.assertEqual(self.worker.create(self.job)["status"], "failed")
         self.assertTrue(all(call.args[0] == "GET" for call in self.gizmo.request.call_args_list))
 
@@ -92,7 +138,32 @@ class NativeBookingTests(unittest.TestCase):
         self.assertEqual(mutations, [("PUT", "reservations")])
 
     def test_truncated_calendar_cannot_be_treated_as_empty(self):
-        self.gizmo.request.return_value = [self.row]
         self.gizmo.request.side_effect = None
+        self.gizmo.request.return_value = [dict(self.row, id=i+1) for i in range(3000)]
         with self.assertRaisesRegex(ApiError, "список броней"):
             self.worker.observe()
+
+    def test_desk_guest_name_is_cached_and_never_sent_with_schedule(self):
+        self.records.append(self.row)
+        self.gizmo.user.return_value = {"firstName": "Анна", "lastName": "Иванова", "username": "anna", "mobilePhone": "+70000000077"}
+        state = {"review_count": 0, "changed": []}
+        self.worker.server = Mock(side_effect=lambda op, **kw: {
+            "mode": {"enabled": True}, "sync": state, "claim": {},
+        }[op])
+        self.worker.tick()
+        self.worker.refresh_guest_name()
+        self.assertEqual(self.worker.calendar[0]["guest_name"], "Анна Иванова")
+        self.worker.tick()
+        self.worker.refresh_guest_name()
+        self.assertEqual(self.worker.calendar[0]["guest_username"], "anna")
+        self.assertEqual(self.worker.calendar[0]["guest_phone"], "+70000000077")
+        self.gizmo.user.assert_called_once_with(88)
+        payload = self.worker.server.call_args_list[-2].kwargs
+        self.assertEqual(set(payload["reservations"][0]), {"gizmo_id", "host_id", "starts_at", "ends_at"})
+
+    def test_calendar_rejects_duplicate_or_inactive_reservations(self):
+        for rows in ([self.row, self.row], [dict(self.row, status=1)]):
+            with self.subTest(rows=rows):
+                self.records[:] = rows
+                with self.assertRaisesRegex(ApiError, "список броней"):
+                    self.worker.observe()
