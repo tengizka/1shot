@@ -69,6 +69,9 @@ class App:
                         os.getenv('GIZMO_RELEASE_SEAT_ON_ARRIVAL','false').strip().lower()=='true'), arrival_pilot_pc='104')
             except ValueError:
                 self.native_config_error='Проверьте статус и единицы длительности броней Gizmo в настройках Desk'
+        from .booking_reviews import BookingReviews
+        self.booking_reviews=BookingReviews(self.cloud,self.native_bookings)
+        self.owner_tools_available=os.getenv('DESK_OWNER_TOOLS','').strip().lower()=='true'
         self.stop=threading.Event();self.kick=threading.Event();self.queues=[];self.lock=threading.RLock();self.operations=threading.RLock();self.exit_prompt=threading.Lock()
         self.controller.stopping=self.stop.is_set
         self.controller.restarting=lambda host_id:host_id!='1' and host_id in self.bridge.players_and_restarting()[1]
@@ -147,10 +150,12 @@ class App:
             return {'ok':True}
         except Exception as error:return {'error':str(error)[:160] or 'Gizmo не подтвердил блокировку'}
     def test_accounts(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         try:return {'ok':True,'accounts':self.tests.list()}
         except Exception as error:return {'error':str(error)[:160] or 'Не удалось получить список'}
     def test_order(self,username):
         """«Тестовый заказ»: the cheapest item for this guest, from the owner's account, paid from the deposit."""
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         try:
             from .test_order import place
             from .services import money_gizmo
@@ -158,11 +163,13 @@ class App:
         except Exception as error:return {'error':str(error)[:200] or 'Не удалось сделать тестовый заказ'}
     def test_free_hour(self,username):
         """«Тестовый бесплатный час»: the registration free hour for one account by nickname, every step reported."""
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         try:
             from .promo import test_hour
             with self.operations:return test_hour(self.gizmo,username)
         except Exception as error:return {'ok':False,'steps':[str(error)[:200] or 'Не получилось']}
     def delete_test_account(self,uid):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         try:
             with self.operations:return self.tests.delete(uid)
         except Exception as error:return {'error':str(error)[:160] or 'Не удалось удалить аккаунт'}
@@ -228,6 +235,11 @@ class App:
         try:
             with self.operations:
                 self.renew_account_lease()
+                from .manual_native_bookings import ManualNativeBookings
+                manual = ManualNativeBookings(self.native_bookings, self.store, self.controller.guard)
+                result = manual.cancel(gizmo_id, str(host_id), starts_at, ends_at)
+                if result is not None:
+                    return self.now(result)
                 return self.native_bookings.server("desk_cancel", gizmo_id=gizmo_id, host_id=host_id,
                                                    starts_at=starts_at, ends_at=ends_at)
         except Exception:
@@ -291,9 +303,11 @@ class App:
         try:return {'user':self.accounts.directory.get(int(id),fresh=True)}
         except Exception:return {'error':'Аккаунт недоступен. Повторите поиск'}
     def start_data_export(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         return self.data_export.start()
 
     def data_export_state(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         return self.data_export.snapshot()
 
     def product_stock(self):
@@ -303,21 +317,27 @@ class App:
             return {'error': str(error)[:160] or 'Не удалось загрузить остатки'}
 
     def start_regulars(self,minimum_visits,minimum_spend):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         return self.regulars.start(minimum_visits,minimum_spend)
     def regulars_state(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         return self.regulars.snapshot()
     def club_stats_state(self):
         """«Статистика»: the last collected club statistics (kept on this PC) and whether a new count is running."""
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         return self.club_stats.snapshot()
     def promo_notes_start(self,word):
         """«Акции»: count the guests whose Gizmo note mentions the promo word (e.g. «горилл»)."""
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         try:return self.promo_notes.start(word)
         except Exception as error:return {'error':str(error)}
     def promo_notes_day(self,hours=24):
         """«Акции → Все заметки за сутки»: every Gizmo note of the last hours, the gorilla and 600 ones marked."""
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         try:return self.promo_notes.start_day(hours)
         except Exception as error:return {'error':str(error)}
     def promo_notes_state(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         return self.promo_notes.snapshot()
     def recent_payers(self):
         """«Недавно пополнялись»: up to 3 guests who paid in Gizmo lately and are not playing yet."""
@@ -336,6 +356,7 @@ class App:
         try:return self.tbank.close(shift_id,confirmed)
         except Exception:return {'error':'Не удалось закрыть смену счётчика'}
     def refresh_club_stats(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         return self.club_stats.refresh()
     def notes(self):
         return {'notes':self.store.get('desk-notes',[])}
@@ -363,21 +384,49 @@ class App:
             uid=int(id)
             return profile(self.gizmo,self.accounts.directory,uid,self.accounts.statistics(uid),self.rentals.history(),self.registration.history())
         except Exception:return {'error':'Аккаунт недоступен. Проверьте связь с Gizmo'}
-    def create_group_booking(self,hosts,starts_at,guest_name,request_ids):
-        """Several PCs at once for one guest name: one lease renewal, the PCs sent side by side, one result."""
+    def _create_reception_booking(self,host,starts_at,guest_name,request_id,ends_at=None,gizmo_user_id=None,contact_phone=None):
+        if self.native_bookings and self.native_bookings.server("mode").get("enabled") is True:
+            from .manual_native_bookings import ManualNativeBookings
+            return ManualNativeBookings(self.native_bookings,self.store,self.controller.guard).create(
+                host,starts_at,guest_name,request_id,ends_at,gizmo_user_id,contact_phone)
+        # Keep the older workflow only when the server still uses it. Its 409 is a lockout,
+        # not permission to bypass the native calendar if Gizmo is poorly configured.
         try:
-            if not isinstance(hosts,list) or not 1<=len(hosts)<=40 or not isinstance(request_ids,dict):raise ValueError('Некорректный выбор ПК')
+            return self.cloud.desk('admin_booking',mode='reserve',host_id=host,starts_at=starts_at,
+                                   guest_name=str(guest_name or '')[:60],request_id=request_id)
+        except Exception as error:
+            if 'Брони оформляются в Gizmo' in str(error):
+                return {'ok':False,'error':'Desk не подключён к расписанию Gizmo. Проверьте настройки Desk; бронь не создана'}
+            raise
+
+    def create_group_booking(self,hosts,starts_at,guest_name,request_ids,ends_at=None,gizmo_user_id=None,contact_phone=None):
+        """One confirmed or unresolved result per seat; known successes cannot be replayed."""
+        try:
+            if not isinstance(hosts,list) or not 1<=len(hosts)<=30 or not isinstance(request_ids,dict):
+                raise ValueError('Некорректный выбор ПК')
             hosts=[str(h) for h in hosts]
+            ids=[request_ids.get(h) for h in hosts]
+            if len(set(hosts))!=len(hosts) or not all(isinstance(x,str) for x in ids) or len(set(ids))!=len(ids):
+                raise ValueError('Дубли ПК или номера заявки')
+            failed=[];succeeded=[]
             with self.operations:
-                self.renew_account_lease()
-                def one(h):
-                    try:return h,self.cloud.desk('admin_booking',mode='reserve',host_id=h,starts_at=starts_at,guest_name=guest_name,request_id=request_ids.get(h)),None
-                    except Exception as error:return h,None,str(error).rsplit(': ',1)[-1]
-                with ThreadPoolExecutor(max_workers=6) as pool:results=list(pool.map(one,hosts))
-            self.kick.set()
-            failed=[{'host':h,'error':e or (r or {}).get('error') or 'нет ответа'} for h,r,e in results if e or not (r or {}).get('ok')]
-            return {'ok':not failed,'created':len(hosts)-len(failed),'failed':failed}
-        except Exception as error:return {'error':str(error)}
+                for i,h in enumerate(hosts):
+                    try:
+                        self.renew_account_lease()
+                        # Extra seats are contact-only, not multiple reservations of the same Gizmo account.
+                        result=self._create_reception_booking(h,starts_at,guest_name,ids[i],ends_at,
+                            gizmo_user_id if i==0 else None,contact_phone)
+                        if result.get('ok'):
+                            succeeded.append(h)
+                        else:
+                            failed.append({'host':h,'error':result.get('error') or 'Результат не подтверждён'})
+                    except (ApiError,ValueError) as error:
+                        failed.append({'host':h,'error':str(error)[:200]})
+                    except Exception:
+                        failed.append({'host':h,'error':'Результат не подтверждён. Проверьте в Gizmo Manager'})
+            return self.now({'ok':not failed,'created':len(succeeded),'succeeded':succeeded,'failed':failed})
+        except (ApiError,ValueError) as error:return {'ok':False,'error':str(error)[:200]}
+        except Exception:return {'ok':False,'error':'Связь с Gizmo не подтверждена'}
     def guest_arrived(self,id):
         """«Гость пришёл» on an admin booking (made by phone): the booking ends and Desk unlocks the PC."""
         try:
@@ -412,12 +461,14 @@ class App:
             r=self.lock_host(h,locked)
             if not (r or {}).get('ok'):failed.append(str(h))
         return {'ok':not failed,'failed':failed}
-    def create_manual_booking(self,host,starts_at,guest_name,request_id):
+    def create_manual_booking(self,host,starts_at,guest_name,request_id,ends_at=None,gizmo_user_id=None,contact_phone=None):
         try:
             with self.operations:
                 self.renew_account_lease()
-                return self.now(self.cloud.desk('admin_booking',mode='reserve',host_id=str(host),starts_at=starts_at,guest_name=guest_name,request_id=request_id))
-        except Exception as error:return {'error':str(error)}
+                return self.now(self._create_reception_booking(str(host),starts_at,guest_name,request_id,
+                    ends_at,gizmo_user_id,contact_phone))
+        except (ApiError,ValueError) as error:return {'ok':False,'error':str(error)[:200]}
+        except Exception:return {'ok':False,'error':'Связь с Gizmo не подтверждена. Проверьте расписание перед повтором'}
     def login_account(self,host,id,username,request_id,booking_id=None,confirmed=False,privileged_confirmed=False):
         try:
             if confirmed is not True:raise ValueError('Подтвердите вход')
@@ -506,9 +557,28 @@ class App:
         except Exception as e:
             return {'error': str(e)}
 
+    def booking_review_action(self,id,action,assignee='',comment=''):
+        try:
+            if not isinstance(id,str) or len(id)!=36:return {'error':'Некорректный номер сверки'}
+            with self.operations:
+                self.renew_account_lease()
+                if self.native_bookings:
+                    from .manual_native_bookings import ManualNativeBookings
+                    manual=ManualNativeBookings(self.native_bookings,self.store,self.controller.guard)
+                    receipt=manual.review_action(id,action,assignee,comment)
+                    if receipt is not None:return receipt
+                return self.booking_reviews.action(id,action,assignee,comment)
+        except Exception as error:return {'error':str(error)[:160] or 'Сервис сверки недоступен'}
+
     def snapshot(self):
         with self.lock:
-            return {'rentals':self.rentals.list(),'rental_history':self.rentals.history()[-200:],'rental_items':RENTAL_ITEMS,'password_grants':self.password_grants,'password_ready':self.password_ready and self.online,'registrations':self.registrations,'registration_history':self.registration.history()[:100],'registration_ready':self.registration_ready and self.online,'password_sync_error':'Статус заявки на пароль изменился: требуется сверка с сервером' if any(v.get('conflict') for v in self.store.get('password-outcomes',{}).values()) else '', 'backend_label':getattr(self.cloud,'label','Сервер'),'online':self.online,'error':' · '.join(x for x in (self.error,'Еда: '+self.food.error if self.food.error else '') if x),'food':dict(self.food.status),'sync_error':self.sync_error,'last_sync':self.last_sync,'rows':self.rows,'gizmo_bookings':self.native_bookings.calendar if self.native_bookings else [],'gizmo_bookings_at':self.native_bookings.calendar_at if self.native_bookings else None,'alerts':len(self.store.get('alerts',{})),'update':self.updater.snapshot(),'version':VERSION,'muted':time.time()<self.muted_until,'sound':self.sound.settings,'hosts':self.host_rows,'password_requests':self.password_requests,'protocol_ready':self.protocol_ready,'queues':self.queues,'direct':getattr(self.cloud,'direct',False)}
+            manual_reviews=[]
+            if self.native_bookings:
+                from .manual_native_bookings import ManualNativeBookings
+                manual_reviews=ManualNativeBookings(self.native_bookings,self.store,self.controller.guard).reviews()
+            return {'owner_tools_available':getattr(self,'owner_tools_available',False),'booking_reviews':[*manual_reviews,*self.booking_reviews.rows],
+                    'booking_reviews_at':self.booking_reviews.observed_at,'booking_reviews_error':self.booking_reviews.error,
+                    'rentals':self.rentals.list(),'rental_history':self.rentals.history()[-200:],'rental_items':RENTAL_ITEMS,'password_grants':self.password_grants,'password_ready':self.password_ready and self.online,'registrations':self.registrations,'registration_history':self.registration.history()[:100],'registration_ready':self.registration_ready and self.online,'password_sync_error':'Статус заявки на пароль изменился: требуется сверка с сервером' if any(v.get('conflict') for v in self.store.get('password-outcomes',{}).values()) else '', 'backend_label':getattr(self.cloud,'label','Сервер'),'online':self.online,'error':' · '.join(x for x in (self.error,'Еда: '+self.food.error if self.food.error else '') if x),'food':dict(self.food.status),'sync_error':self.sync_error,'last_sync':self.last_sync,'rows':self.rows,'gizmo_bookings':self.native_bookings.calendar if self.native_bookings else [],'gizmo_bookings_at':self.native_bookings.calendar_at if self.native_bookings else None,'alerts':len(self.store.get('alerts',{})),'update':self.updater.snapshot(),'version':VERSION,'muted':time.time()<self.muted_until,'sound':self.sound.settings,'hosts':self.host_rows,'password_requests':self.password_requests,'protocol_ready':self.protocol_ready,'queues':self.queues,'direct':getattr(self.cloud,'direct',False)}
     def acknowledge(self):
         with self.lock:self.store.set('alerts',{})
         self.sound.stop()
@@ -605,6 +675,7 @@ class App:
         self.toaster=Toaster(factory,screen,ROOT)
         threading.Thread(target=self.update_loop,daemon=True).start()
         threading.Thread(target=self.work,daemon=True).start();threading.Thread(target=self.sync_loop,daemon=True).start();threading.Thread(target=self.food_loop,daemon=True).start()
+        threading.Thread(target=self.booking_reviews.loop,args=(self.stop,lambda:self.online),daemon=True).start()
         if self.native_bookings:
             threading.Thread(target=self.native_bookings.loop,args=(self.stop,lambda:self.online),daemon=True).start()
         # SMM dashboard: hourly per-code totals from Gizmo (numbers only, no guest data).

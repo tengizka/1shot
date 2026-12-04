@@ -23,7 +23,7 @@ function selectHosts(ids,scroll=true){
 }
 function selectHost(id){selectHosts(id==null?[]:[id])}
 function markSelected(scroll=false){
- setDeskText($('add-booking-label'),picked.size>1?'Бронь · '+picked.size+' ПК':selectedHost?'Бронь · '+hostName(selectedHost):'Бронь');
+ setDeskText($('add-booking-label'),picked.size>1?'Бронь · '+picked.size+' ПК':selectedHost?'Бронь · '+hostName(selectedHost):'Новая бронь');
  let first=null;for(const card of $('grid').querySelectorAll('.card[data-booking-id]')){const on=picked.has(card.booking?.host_id);card.classList.toggle('focus',on);if(on&&!first)first=card}
  if(scroll&&first)first.scrollIntoView({block:'nearest',behavior:'smooth'});
 }
@@ -52,22 +52,34 @@ async function copyDeskText(value,status){
 
 const density=$('compact-bookings');
 function setCompact(on){density.setAttribute('aria-pressed',String(on));$('grid').classList.toggle('is-compact',on)}
-try{setCompact(localStorage.getItem('desk.compactBookings')==='1')}catch{setCompact(false)}
+try{setCompact(localStorage.getItem('desk.compactBookings')!=='0')}catch{setCompact(true)}
 density.onclick=()=>{const on=density.getAttribute('aria-pressed')!=='true';setCompact(on);try{localStorage.setItem('desk.compactBookings',on?'1':'0')}catch{}};
 // Leave every existing action independent; only linked accounts navigate.
 function linkBookingGuest(card,button,getId){
  const open=()=>{const userId=Number(getId());if(Number.isSafeInteger(userId)&&userId>0)window.openGuestProfile({userId})};
  button.type='button';button.onclick=open;
- card.addEventListener('click',e=>{if(!e.target.closest('button,details,summary,input,textarea,a')&&!window.getSelection()?.toString())open()});
+
+}
+const maskDeskPhone=value=>String(value||'').replace(/\D/g,'').replace(/^.*?(?=\d{4}$)/,'••• ');
+function linkBookingSeat(card,button){
+ const show=()=>{const id=card.booking?.host_id;if(id){selectHosts([id],false);window.openHostMenu?.(id,'main',[],true)}};
+ button.type='button';button.title='Открыть карточку ПК';button.onclick=show;
+ card.addEventListener('click',e=>{if(!e.target.closest('button,details,summary,input,textarea,a')&&!window.getSelection()?.toString())show()});
+}
+function deskBookingRange(b){
+ const start=Date.parse(b.starts_at),end=Date.parse(b.ends_at);
+ if(!Number.isFinite(start))return 'Время не указано';
+ const sd=gizmoDate.format(start),ed=Number.isFinite(end)?gizmoDate.format(end):'';
+ return sd+' '+fmt(start)+(ed?' – '+(ed===sd?'':ed+' ')+fmt(end):'')+' МСК';
 }
 /* Compact booking row: PC, guest, time and status on two lines; guest data folds out. */
 function makeBookingCard(){
  const card=document.createElement('article'),fields={};
  const el=(parent,key,tag,cl)=>{const node=document.createElement(tag);if(cl)node.className=cl;if(key)fields[key]=node;parent.append(node);return node};
- const top=el(card,null,'div','card-top');el(top,'host','h2');el(top,'tag','span','tag');el(top,'time','p','time');
- const mid=el(card,null,'div','card-mid');el(mid,'guest','button','guest booking-guest');linkBookingGuest(card,fields.guest,()=>card.booking.gizmo_user_id);el(mid,'status','p','status-pill');
+ const top=el(card,null,'div','card-top');el(el(top,null,'h2'),'host','button','booking-host');linkBookingSeat(card,fields.host);el(top,'tag','span','tag');el(top,'time','p','time');
+ const mid=el(card,null,'div','card-mid');el(mid,'guest','button','guest booking-guest');linkBookingGuest(card,fields.guest,()=>card.booking.gizmo_user_id);el(mid,'status','p','status-pill');el(card,'phoneMask','p','compact-phone');
  el(card,'codeLabel','small','code-label');setDeskText(fields.codeLabel,'Код старой брони');el(card,'code','strong','code');el(card,'message','p','dim');
- const details=el(card,'details','details','guest-details'),heading=document.createElement('summary');heading.textContent='Гость';details.append(heading);
+ const details=el(card,'details','details','guest-details'),heading=document.createElement('summary');heading.textContent='Гость и контакт';details.append(heading);
  const info=document.createElement('div');info.className='guest-info';details.append(info);
  const detailRows=['Имя','Никнейм','Телефон','Gizmo ID','Telegram ID'].map(label=>{const p=document.createElement('p');info.append(p);return {p,label}});
  const phone=document.createElement('button');phone.type='button';phone.textContent='Копировать телефон';details.append(phone);
@@ -97,13 +109,13 @@ function makeBookingCard(){
  const copy=document.createElement('button');copy.type='button';copy.className='icon-btn';copy.innerHTML='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="8" y="8" width="13" height="13"/><path d="M16 8V3H3v13h5"/></svg>';copy.setAttribute('aria-label','Копировать номер брони');copy.title='Копировать номер брони';actions.append(copy);
  const cancel=document.createElement('button');cancel.type='button';cancel.className='btn-cancel';cancel.textContent='Отменить';cancel.setAttribute('aria-label','Отменить бронь');actions.append(cancel);
  const copyStatus=el(card,'copyStatus','p','note');copyStatus.setAttribute('role','status');copy.onclick=()=>copyDeskText(card.booking.id,copyStatus);
- cancel.onclick=()=>armTap(cancel,'Точно?',async()=>{const b=card.booking;cancel.disabled=true;card.classList.add('leaving');try{const r=await invoke('cancel_booking',b.id);if(r?.error){card.classList.remove('leaving');setDeskText($('error'),r.error)}}finally{cancel.disabled=false}});
+ cancel.onclick=()=>deskConfirm('Отменить бронь',hostName(card.booking.host_id)+' · '+deskBookingRange(card.booking),async()=>{const b=card.booking;cancel.disabled=true;setDeskText(copyStatus,'Отправляем отмену…');try{const r=await invoke('cancel_booking',b.id);setDeskText(copyStatus,r?.ok?'Отмена отправлена':r?.error||'Нет ответа. Проверьте бронь перед повтором.')}finally{cancel.disabled=false}});
  card.update=b=>{
   card.booking=b;card.dataset.bookingId=b.id;const cl='card '+b.status+(card.classList.contains('leaving')?' leaving':'');if(card.className!==cl)card.className=cl;
   const identity=JSON.stringify([b.gizmo_user_id,b.telegram_id]);if(identity!==card.identity){card.identity=identity;delete details.dataset.loaded;setDeskText(detailStatus,'')}
   setDeskText(fields.tag,b.admin_created?'ОТ АДМИНА':b.mode==='arrival'?'В ТЕЧЕНИЕ ЧАСА':'КО ВРЕМЕНИ');setDeskText(fields.host,hostName(b.host_id));
-  fields.guest.disabled=!(Number(b.gizmo_user_id)>0);setDeskText(fields.guest,([b.guest_name,b.username,b.mobile_phone].filter((v,i,a)=>v&&a.indexOf(v)===i).join(' · ')||'Гость')+(b.for_friend?' · для друга':''));setDeskText(fields.status,labels[b.status]||b.status);
-  setDeskText(fields.time,clubArrivalLabel(b.starts_at)+' → '+(b.duration_kind==='open'?'как пойдёт':fmt(b.ends_at)));
+  fields.guest.disabled=!(Number(b.gizmo_user_id)>0);setDeskText(fields.guest,(b.username||b.guest_name||'Гость')+(b.for_friend?' · для друга':''));setDeskText(fields.status,labels[b.status]||b.status);
+  setDeskText(fields.time,deskBookingRange(b));setDeskText(fields.phoneMask,maskDeskPhone(b.mobile_phone));fields.phoneMask.hidden=!b.mobile_phone;
   if(!details.dataset.loaded)guestInfo([[b.first_name,b.last_name].filter(Boolean).join(' '),b.username,b.mobile_phone,b.gizmo_user_id,b.telegram_id]);
   fields.codeLabel.hidden=fields.code.hidden=!b.code;setDeskText(fields.code,b.code);setDeskText(fields.message,b.message||'');setDeskText(fields.id,'Бронь '+b.id);
   setDeskText(fields.note,b.admin_note||'');fields.note.hidden=!b.admin_note;noteBtn.classList.toggle('has-note',!!b.admin_note);
@@ -116,12 +128,14 @@ const groupKey=b=>b.admin_created&&b.guest_name?b.starts_at+'|'+b.guest_name:nul
 function makeGroup(key){
  const box=document.createElement('section');box.className='booking-group';box.dataset.key=key;
  box.innerHTML='<div class="group-head"><span class="tag">Группа</span><h3></h3><p class="time"></p></div><p class="group-pcs"></p><div class="group-body"></div><div class="actions"><button type="button" class="btn-cancel group-cancel" aria-label="Отменить бронь компании">Отменить всех</button></div>';
- box.querySelector('.group-cancel').onclick=e=>{const btn=e.currentTarget;armTap(btn,'Точно всех?',async()=>{
-  // One call for the whole group; the cards fade at once instead of waiting for the next poll.
-  const cards=[...box.querySelectorAll('.card[data-booking-id]')],ids=cards.map(c=>c.booking.id);btn.disabled=true;box.classList.add('leaving');
-  const r=await invoke('cancel_bookings',ids);btn.disabled=false;
-  if(r?.ok)window.deskFlash?.('Отменено · '+ids.length+' ПК');else{box.classList.remove('leaving');window.deskFlash?.(r?.error||'Не все брони отменились')}
- })};
+ box.querySelector('.group-cancel').onclick=e=>{
+  const button=e.currentTarget,cards=[...box.querySelectorAll('.card[data-booking-id]')],ids=cards.map(c=>c.booking.id);
+  deskConfirm('Отменить бронь компании',cards.map(c=>hostName(c.booking.host_id)).join(', ')+' · '+deskBookingRange(cards[0].booking),async()=>{
+   button.disabled=true;const r=await invoke('cancel_bookings',ids);button.disabled=false;
+   const status=box.querySelector('[role=status]');setDeskText(status,r?.ok?'Отменено · '+ids.length+' ПК':r?.error||'Не все брони отменились. Проверьте каждое место.');
+  });
+ };
+ const status=document.createElement('p');status.className='note';status.setAttribute('role','status');box.append(status);
  return box;
 }
 const gizmoDate=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short'});
@@ -135,14 +149,20 @@ function gizmoCard(b,stale){
  card.className='card gizmo-reservation';card.dataset.bookingId='gizmo-'+b.gizmo_id+'-'+b.host_id;card.booking=b;
  const add=(parent,tag,cls,value)=>{const node=document.createElement(tag);node.className=cls;node.textContent=value;parent.append(node);return node};
  const header=add(card,'div','native-card-head','');
- add(header,'span','native-card-pc',hostName(b.host_id));
- add(header,'span','native-card-source'+(b.from_app?' from-app':''),b.from_app?'Мини-апп':'Gizmo Manager');
+ linkBookingSeat(card,add(header,'button','native-card-pc booking-host',hostName(b.host_id)));
+ add(header,'span','native-card-source'+(b.from_app?' from-app':''),b.from_app?'Мини-апп':b.desk_manual?'От администратора':'Gizmo Manager');
  const guest=add(card,'div','native-card-guest','');
  const title=add(guest,'h3','native-card-name','');
  const name=b.guest_name||(b.account_id?'Гость № '+b.account_id:'Гость без имени');
  if(b.account_id>0){const profile=add(title,'button','booking-guest',name);linkBookingGuest(card,profile,()=>b.account_id);profile.title='Открыть профиль гостя'}else title.textContent=name;
- const contacts=[b.guest_username!==name?b.guest_username:'',b.guest_phone].filter(Boolean).join(' · ');
+ const contacts=[b.guest_username!==name?b.guest_username:'',maskDeskPhone(b.guest_phone)].filter(Boolean).join(' · ');
  if(contacts)add(guest,'p','native-card-contacts',contacts);
+ if(b.guest_phone){
+  const details=add(guest,'details','guest-details','');add(details,'summary','','Гость и контакт');
+  add(details,'p','',b.guest_phone);
+  const copy=add(details,'button','','Копировать телефон');copy.type='button';
+  const notice=add(details,'p','note','');notice.setAttribute('role','status');copy.onclick=()=>copyDeskText(b.guest_phone,notice);
+ }
  const start=new Date(b.starts_at),end=new Date(b.ends_at),startDate=gizmoDate.format(start),endDate=gizmoDate.format(end);
  const timing=add(card,'div','native-card-timing','');
  const range=startDate===endDate
@@ -158,11 +178,13 @@ function gizmoCard(b,stale){
     &&(Date.parse(b.starts_at)>Date.now()||b.can_cancel_started)){
   const actions=add(card,'div','actions native-card-actions','');
   const cancel=add(actions,'button','btn-cancel','Отменить бронь');cancel.type='button';
-  cancel.onclick=()=>armTap(cancel,'Точно отменить?',async()=>{
+  const notice=add(actions,'p','note','');notice.setAttribute('role','status');
+  cancel.onclick=()=>deskConfirm('Отменить бронь',hostName(b.host_id)+' · '+deskBookingRange(b),async()=>{
+   setDeskText(notice,'Отправляем отмену…');
    cancel.disabled=true;
    const result=await invoke('cancel_gizmo_booking',b.gizmo_id,b.host_id,b.starts_at,b.ends_at);
    if(result?.ok){setDeskText(cancel,'Отменяем в Gizmo…');return}
-   cancel.disabled=false;window.deskFlash?.(result?.error||'Не удалось отправить отмену',true);
+   cancel.disabled=false;setDeskText(notice,result?.error||'Нет ответа. Проверьте статус перед повтором.');
   });
  }else{
   add(card,'p','native-card-meta',Date.parse(b.starts_at)<=Date.now()?'Бронь началась · управление в Gizmo Manager':'Управление в Gizmo Manager');
@@ -184,28 +206,22 @@ function bookings(s){
   const k=groupKey(b);
   if(k&&count[k]>1){let g=groups.get(k);if(!g){g=makeGroup(k);groups.set(k,g)}if(!members.has(k)){members.set(k,[]);nodes.push(g)}members.get(k).push(card)}
   else nodes.push(card);
+  card.dataset.phase=b.status==='attention'?'urgent':Date.parse(b.starts_at)>Date.now()?'next':'now';
  }
  for(const [k,cards] of members){const g=groups.get(k),b=cards[0].booking;setDeskText(g.querySelector('h3'),b.guest_name);setDeskText(g.querySelector('.time'),clubArrivalLabel(b.starts_at));setDeskText(g.querySelector('.group-pcs'),cards.length+' ПК · '+cards.map(c=>c.booking.host_id).join(' · '));reconcileDeskChildren(g.querySelector('.group-body'),cards)}
- if(!nodes.length&&!native.length){const empty=grid.querySelector('.empty')||document.createElement('div');empty.className='empty';setDeskText(empty,'Броней пока нет');nodes.push(empty)}
- else{
-  // Two lists: guests who booked in the mini-app, and bookings the admin made (phone calls, companies).
-  const fromAdmin=n=>n.classList.contains('booking-group')||!!n.booking?.admin_created;
-  const head=(key,label,count)=>{const h=grid.querySelector(`.booking-section[data-key="${key}"]`)||Object.assign(document.createElement('h3'),{className:'booking-section'});h.dataset.key=key;setDeskText(h,label+' · '+count);return h};
-  const app=nodes.filter(n=>!fromAdmin(n)),admin=nodes.filter(fromAdmin);
-  const adminCount=rows.filter(b=>b.admin_created).length;
-  nodes.splice(0,nodes.length,...(app.length?[head('app','Из мини-аппа',app.length),...app]:[]),...(admin.length?[head('admin','От админа',adminCount),...admin]:[]));
+ const observed=Date.parse(s.gizmo_bookings_at),stale=!Number.isFinite(observed)||Date.now()-observed>30000;
+ for(const b of native){
+  const previous=existing.get('gizmo-'+b.gizmo_id+'-'+b.host_id),key=JSON.stringify([b,stale,Date.parse(b.starts_at)>Date.now()]);
+  const node=previous?.renderKey===key?previous:gizmoCard(b,stale);node.renderKey=key;
+  node.dataset.phase=['review','cancel_queued','cancelling'].includes(b.desk_status)?'urgent':Date.parse(b.starts_at)>Date.now()?'next':'now';
+  nodes.push(node);
  }
- if(native.length){
-  const heading=grid.querySelector('.booking-section[data-key="gizmo"]')||document.createElement('h3');heading.className='booking-section';heading.dataset.key='gizmo';setDeskText(heading,'Gizmo · '+native.length);
-  const stale=Date.now()-Date.parse(s.gizmo_bookings_at)>30000;
-  nodes.push(heading,...native.map(b=>{
-   const previous=existing.get('gizmo-'+b.gizmo_id+'-'+b.host_id);
-   const key=JSON.stringify([b,stale,Date.parse(b.starts_at)>Date.now()]);
-   if(previous?.renderKey===key)return previous;
-   const node=gizmoCard(b,stale);node.renderKey=key;return node;
-  }));
- }
- reconcileDeskChildren(grid,nodes);markSelected();
+ const first=n=>n.booking||n.querySelector('.card')?.booking||{};
+ for(const n of nodes)if(n.classList.contains('booking-group'))n.dataset.phase=n.querySelector('.card')?.dataset.phase||'now';
+ nodes.sort((a,b)=>Number(b.dataset.phase==='urgent')-Number(a.dataset.phase==='urgent')||Date.parse(first(a).starts_at)-Date.parse(first(b).starts_at)||Number(first(a).host_id)-Number(first(b).host_id));
+ const empty=grid.querySelector('.empty')||document.createElement('div');empty.className='empty';empty.hidden=nodes.length>0;
+ setDeskText(empty,'Броней пока нет');nodes.push(empty);
+ reconcileDeskChildren(grid,nodes);window.applyDeskBookingFilter?.();markSelected();
 }
 
 /* Hall plan: the same schematic as the mini-app (360×416 units), scaled to fit the board. */
@@ -232,7 +248,7 @@ function buildPlan(container,{picker=false,onPick,onMenu}={}){
  return buttons;
 }
 window.buildDeskPlan=buildPlan;
-const STATE_SHORT={free:'',busy:'',reserved:'бронь',broken:'ремонт',unknown:''};
+const STATE_SHORT={free:'Свободен',busy:'Играют',reserved:'Блок',broken:'Ремонт',unknown:'Нет связи',connecting:'Вход'};
 function hall(s){
  const map=$('desk-map'),fresh=s.last_sync&&Date.now()/1000-s.last_sync<30;
  if(!map.children.length){buildPlan(map,{
@@ -240,7 +256,7 @@ function hall(s){
    if(pickMode){selectHosts([id]);setPickMode(false);window.openHostMenu?.(id,'book');return}
    window.closeHostMenu?.();
    if(e?.ctrlKey||e?.metaKey){const next=new Set(picked);next.has(id)?next.delete(id):next.add(id);selectHosts([...next],false)}
-   else selectHosts(picked.size===1&&picked.has(id)?[]:[id]);
+   else{selectHosts([id],false);window.openHostMenu?.(id,'main',[],true)}
   },
   onMenu:id=>{if(picked.has(id)&&picked.size>1)window.openHostMenu?.(id,'multi',[...picked]);else{selectHosts([id],false);window.openHostMenu?.(id,'main')}}
  });setupFrameSelect(map)}
@@ -255,6 +271,7 @@ function hall(s){
  }
  for(const btn of map.querySelectorAll('[data-host-id]')){
   const id=btn.dataset.hostId;
+  const state=fresh?hosts.get(id)?.availability_state:null;
   const status=fresh?(hosts.get(id)?.status||'unknown'):'unknown';
   if(status==='free')free++;else if(status==='busy')busy++;else if(status==='reserved')booked++;
   const reservation=s.rows.find(b=>b.host_id===id&&!b.instant&&!b.admin_created&&['requested','waiting','holding','checkin_pending','cancel_requested'].includes(b.status));
@@ -273,16 +290,17 @@ function hall(s){
   }else if(!upcoming)badge?.remove();
   if(upcoming)setDeskText(badge,'В '+gizmoClock.format(upcoming));
   const upcomingLabel=upcoming?' · Бронь с '+gizmoDate.format(upcoming)+' '+gizmoClock.format(upcoming)+' МСК':'';
-  const title=hostName(id)+': '+HOST_LABELS[status]+(held?' · Бронь: '+who:reservation?' · Бронь из мини-приложения · '+(reservation.username||reservation.guest_name||'Гость'):'')+(queued?' · Очередь: '+queued.username:'')+upcomingLabel;
+  const availability=state==='restarting'?'Перезагрузка':state==='held'?'Поставлен блок':HOST_LABELS[status];
+  const title=hostName(id)+': '+availability+(held?' · Бронь: '+who:reservation?' · Бронь из мини-приложения · '+(reservation.username||reservation.guest_name||'Гость'):'')+(queued?' · Очередь: '+queued.username:'')+upcomingLabel;
   if(btn.getAttribute('aria-label')!==title){btn.setAttribute('aria-label',title);if(held)btn.removeAttribute('title');else btn.title=title}
   // Queue from the app: an hourglass on the tile; the hover names who waits. The PC goes to them 3 minutes after it frees.
   const mark=btn.querySelector('.queue-mark');
   if(mark){if(mark.hidden===!!queued)mark.hidden=!queued;const q=queued?'Очередь: '+queued.username:'';if((btn.dataset.queue||'')!==q){if(q)btn.dataset.queue=q;else delete btn.dataset.queue}}
   btn.classList.toggle('has-rental',(s.rentals||[]).some(r=>r.host===id));
   btn.classList.toggle('selected',picked.has(id));
-  if(btn.dataset.status===status)continue;
-  btn.dataset.status=status;btn.classList.remove('free','busy','reserved','broken','unknown','connecting');btn.classList.add(status);
-  setDeskText(btn.querySelector('.pc-state'),id==='1'?HOST_LABELS[status]:STATE_SHORT[status]??'');
+  if(btn.dataset.status===status&&btn.dataset.availability===(state||''))continue;
+  btn.dataset.status=status;btn.dataset.availability=state||'';btn.classList.remove('free','busy','reserved','broken','unknown','connecting');btn.classList.add(status);
+  setDeskText(btn.querySelector('.pc-state'),state==='restarting'?'Рестарт':id==='1'?availability:STATE_SHORT[status]??'');
  }
  setDeskText($('hall-summary'),fresh?`Свободно ${free} · занято ${busy} · бронь ${booked}`:'Нет свежих данных от Gizmo');
 }
@@ -295,11 +313,11 @@ async function refresh(){
   setDeskText($('gizmo-connection'),gizmoOk?'GIZMO · НА СВЯЗИ':'GIZMO · НЕТ СВЯЗИ');$('gizmo-connection').className=gizmoOk?'online':'offline';
   setDeskText($('error'),[s.error,s.sync_error,s.password_sync_error,!s.protocol_ready?'Сервис аккаунтов пока недоступен. Проверьте сообщение об ошибке выше.':''].filter(Boolean).join('\n'));
   const nativeKey=JSON.stringify(gizmoBookings(s).map(b=>[b,Date.parse(b.starts_at)>Date.now()]))+(Date.now()-Date.parse(s.gizmo_bookings_at)<=30000);
-  const bookingKey=JSON.stringify(s.rows)+selectedHost+nativeKey;if(refresh.bookingKey!==bookingKey){bookings(s);refresh.bookingKey=bookingKey}
+  const bookingKey=JSON.stringify(s.rows.map(b=>[b,Date.parse(b.starts_at)>Date.now()]))+selectedHost+nativeKey;if(refresh.bookingKey!==bookingKey){bookings(s);refresh.bookingKey=bookingKey}
   const hallKey=nativeKey+JSON.stringify(s.hosts)+gizmoOk+[...picked]+JSON.stringify((s.rentals||[]).map(r=>r.host))+JSON.stringify(s.rows.map(b=>[b.host_id,b.status,b.instant,b.admin_created,b.username,b.guest_name,b.starts_at,Date.parse(b.starts_at)>Date.now()]))+JSON.stringify(s.queues||[]);if(refresh.hallKey!==hallKey){hall(s);refresh.hallKey=hallKey}
   const requests=s.password_requests||[];setDeskText($('requests-count'),requests.length);$('requests-count').toggleAttribute('data-zero',!requests.length);
   const resetKey=JSON.stringify(requests);if(refresh.resetKey!==resetKey){renderResetRequests(requests);refresh.resetKey=resetKey}
-  window.renderGuestPasswords?.(s);
+  window.renderGuestPasswords?.(s);window.renderDeskWorkspace?.(s);
   if(!soundLoaded&&s.sound){soundLoaded=true;soundState=s.sound;$('sound-volume').value=s.sound.volume;$('sound-enabled').checked=s.sound.enabled;$('volume-label').value=s.sound.volume+'%';renderSoundPresets()}
  }catch{$('connection').textContent='ПАНЕЛЬ НЕДОСТУПНА'}finally{inFlight=false}
 }
@@ -315,7 +333,7 @@ function renderGuestProfile(user){
 }
 $('account-result').addEventListener('click',async e=>{
  const b=e.target.closest('[data-copy]');if(!b)return;
- if(await deskCopy(b.dataset.copy)){b.classList.add('copied');setTimeout(()=>b.classList.remove('copied'),900);window.deskFlash?.('Скопировано: '+b.dataset.copy)}
+ if(await deskCopy(b.dataset.copy)){b.classList.add('copied');setTimeout(()=>b.classList.remove('copied'),900);window.deskFlash?.('Скопировано')}
  else window.deskFlash?.('Не удалось скопировать. Выделите текст и нажмите Ctrl+C');
 });
 function chooseAccount(user,requestId=null,focusPassword=true){
@@ -380,7 +398,11 @@ setTimeout(()=>$('desk-splash').classList.add('done'),2500);setTimeout(()=>$('de
 
 let pickMode=false;
 function setPickMode(on){pickMode=on;$('pick-hint').hidden=!on;document.body.classList.toggle('pick-mode',on)}
-$('add-booking').onclick=()=>{if(picked.size>1){window.openHostMenu?.(selectedHost,'multi',[...picked]);return}if(selectedHost){window.openHostMenu?.(selectedHost,'book');return}setPickMode(!pickMode)};
+$('add-booking').onclick=()=>{
+ if(picked.size>1){window.openHostMenu?.(selectedHost,'group',[...picked],true);return}
+ if(selectedHost){window.openHostMenu?.(selectedHost,'book',[],true);return}
+ if(window.openDeskReservationPicker)window.openDeskReservationPicker();else setPickMode(!pickMode)
+};
 // Drag on empty floor draws a frame; every PC it touches is picked (Ctrl adds to the current pick).
 function setupFrameSelect(map){
  let start=null,frame=null;

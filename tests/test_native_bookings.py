@@ -95,14 +95,14 @@ class NativeBookingTests(unittest.TestCase):
         self.worker.observe()
         self.gizmo.sessions.return_value = []
         calendar, _, _ = self.worker.observe()
-        self.assertEqual(calendar["hosts"], [{"host_id": "105", "status": "busy"}])
+        self.assertEqual(calendar["hosts"], [{"host_id": "105", "status": "busy", "availability_state": "restarting"}])
         self.assertEqual(self.worker.create(self.job)["status"], "failed")
         self.assertTrue(all(call.args[0] == "GET" for call in self.gizmo.request.call_args_list))
 
     def test_active_session_blocks_booking_even_for_a_later_start(self):
         self.gizmo.sessions.return_value = [{"hostNumber": 105, "userId": 99}]
         calendar, _, _ = self.worker.observe()
-        self.assertEqual(calendar["hosts"], [{"host_id": "105", "status": "busy"}])
+        self.assertEqual(calendar["hosts"], [{"host_id": "105", "status": "busy", "availability_state": "playing"}])
         self.assertEqual(self.worker.create(self.job)["status"], "failed")
         self.assertTrue(all(call.args[0] == "GET" for call in self.gizmo.request.call_args_list))
 

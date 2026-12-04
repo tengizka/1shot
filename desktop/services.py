@@ -111,6 +111,9 @@ class Cloud:
             if self.account_updates.get(key)==item:self.account_updates.pop(key,None)
         return result
     def desk(self,action,**data):
+        if action=='booking_review' and data.get('operation')=='list':
+            result=self.rpc('club_desk_review_snapshot',{'p_worker':self.worker_id})
+            if result is not None:return result
         if action=='food_sync':
             result=self.rpc('club_desk_food',{'p_worker':self.worker_id,'p_seats':data.get('seats'),'p_menu':data.get('menu'),'p_updates':data.get('updates') or []})
             if result is not None:return result
@@ -168,19 +171,34 @@ class LegacyBridge:
         cache[key]=(now,value)
         return value
     def collect_hosts(self):
-        hosts=self.gizmo.hosts()
+        # The minimum is not proof of readiness: use a fresh, complete session/host sample
+        # and fail closed on unknown host state, stale transport, or an active session.
+        sampled=time.monotonic()
         players, restarting = self.players_and_restarting()
+        hosts=self.gizmo.hosts()
+        if time.monotonic()-sampled > 12:
+            raise ApiError('Gizmo: состояние ПК обновлялось слишком долго')
         rows=[]
         for h in hosts:
             if h.get('isDeleted'):continue
-            n=int(h['number']);state=h.get('state')
+            n=int(h['number']);number=str(n);state=h.get('state')
             zone='ps5' if n==1 else str((n//10)*10) if 10<=n<30 else str((n//100)*100)
-            status='busy' if str(n) in players else 'broken' if state not in (0,2) else 'reserved' if state==2 else 'free'
-            if status == 'free' and str(n) in restarting:
-                status = 'busy'
-            row={'host_id':str(n),'gizmo_host_id':str(h['id']),'zone':zone,'status':status,'updated_at':datetime.now(timezone.utc).isoformat()}
-            if status=='busy' and players.get(str(n)):
-                row['free_at']=self.free_at(players[str(n)], include_restart=n != 1)
+            if number in players:
+                status,availability='busy','playing'
+            elif type(state) is not int or state not in (0,2):
+                status,availability='broken','unavailable'
+            elif state==2:
+                status,availability='reserved','held'
+            elif number in restarting:
+                status,availability='busy','restarting'
+            else:
+                status,availability='free','free'
+            row={'host_id':number,'gizmo_host_id':str(h['id']),'zone':zone,'status':status,
+                 'availability_state':availability,'updated_at':datetime.now(timezone.utc).isoformat()}
+            if number in restarting:
+                row['restart_not_before']=datetime.fromtimestamp(restarting[number],timezone.utc).isoformat()
+            if availability=='playing' and players.get(number):
+                row['free_at']=self.free_at(players[number], include_restart=n != 1)
             rows.append(row)
         return rows
     def sync(self):

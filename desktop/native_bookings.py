@@ -1,6 +1,7 @@
 """Read Gizmo's reservation calendar and process native booking jobs on the club network."""
 
 import re
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -48,6 +49,7 @@ class NativeBookings:
         self.calendar = []
         self.calendar_at = None
         self.guest_names = {}
+        self.action_lock = threading.RLock()
 
     def server(self, operation, **data):
         return self.cloud.desk("native_bookings", operation=operation, data=data)
@@ -89,12 +91,15 @@ class NativeBookings:
             by_number[number] = {
                 "host_id": number,
                 "status": "free" if host.get("state") == 0 else "unavailable",
+                "availability_state": "free" if host.get("state") == 0 else "unavailable",
             }
         players, restarting = self.bridge.players_and_restarting()
         for number in players.keys() | restarting.keys():
             host = by_number.get(number)
-            if host and host["status"] == "free":
-                host["status"] = "busy"
+            if host:
+                host["availability_state"] = "playing" if number in players else "restarting"
+                if host["status"] == "free":
+                    host["status"] = "busy"
 
         intervals = []
         reservations = self.active_reservations()
@@ -258,14 +263,21 @@ class NativeBookings:
                             remote_start_version=2, **arrival_options)
         statuses = state.get("desk_statuses", {})
         idle_hosts = {row["host_id"] for row in schedule["hosts"] if row["status"] in ("free", "unavailable")}
-        self.calendar = [
-            {**item, "desk_status": statuses.get(str(item["gizmo_id"])),
-             "can_cancel_started": item["host_id"] in idle_hosts,
-             "account_id": sources[item["gizmo_id"]].get("userId"),
-             **self.guest_names.get(sources[item["gizmo_id"]].get("userId"), ({"guest_name": ""}, 0))[0],
-             "from_app": str(sources[item["gizmo_id"]].get("note") or "").startswith("1SHOT app request=")}
-            for item in schedule["reservations"]
-        ]
+        from .manual_native_bookings import note_details
+        calendar = []
+        for item in schedule["reservations"]:
+            source = sources[item["gizmo_id"]]
+            request, name = note_details(source.get("note"))
+            uid = source.get("userId")
+            entry = {**item, "desk_status": "confirmed" if request else statuses.get(str(item["gizmo_id"])),
+                     "desk_manual": bool(request), "can_cancel_started": item["host_id"] in idle_hosts,
+                     "account_id": uid, **self.guest_names.get(uid, ({"guest_name": ""}, 0))[0],
+                     "from_app": str(source.get("note") or "").startswith("1SHOT app request=")}
+            if request:
+                entry["guest_name"] = entry.get("guest_name") or name
+                entry["guest_phone"] = entry.get("guest_phone") or str(source.get("contactPhone") or "")
+            calendar.append(entry)
+        self.calendar = calendar
         self.calendar_at = schedule["observed_at"]
         self.error = "Брони на ручной сверке: " + str(state["review_count"]) if state["review_count"] else ""
         # Occupancy was published before releasing any reservation. Never upload active user identities.
@@ -344,7 +356,8 @@ class NativeBookings:
             if not online():
                 continue
             try:
-                self.tick()
-                self.refresh_guest_name()
+                with self.action_lock:
+                    self.tick()
+                    self.refresh_guest_name()
             except Exception as error:
                 self.error = str(error)[:160]
