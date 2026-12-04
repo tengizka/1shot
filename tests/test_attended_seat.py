@@ -39,7 +39,7 @@ class SeatReleaseTests(unittest.TestCase):
             if action=='arrival_done':
                 self.assertTrue(self.pending); self.done=True; return {'ok':True}
             raise AssertionError(action)
-        self.worker=NativeBookings(self.g,None,LegacyBridge(self.g,None,None),0,60)
+        self.worker=NativeBookings(self.g,None,LegacyBridge(self.g,None,None),0,60,release_on_arrival=True)
         self.worker.server=server
         self.enterContext(patch('desktop.native_bookings.utcnow',side_effect=lambda:self.now))
     def test_midnight_and_early_logout(self):
@@ -70,3 +70,10 @@ class SeatReleaseTests(unittest.TestCase):
         self.permit=True; occupied=self.g.sessions.return_value
         self.g.sessions.side_effect=[occupied,occupied,[]]
         self.worker.tick(); self.assertFalse(self.writes)
+
+    def test_feature_is_off_by_default_for_normal_desk_rollout(self):
+        off = NativeBookings(self.g,None,LegacyBridge(self.g,None,None),0,60)
+        off.server = self.worker.server
+        off.tick()
+        self.assertNotIn('arrival_protocol', self.snapshots[-1])
+        self.assertFalse(self.writes)

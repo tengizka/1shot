@@ -33,7 +33,7 @@ def linked_users(row):
 
 
 class NativeBookings:
-    def __init__(self, gizmo, cloud, bridge, active_status, unit_seconds):
+    def __init__(self, gizmo, cloud, bridge, active_status, unit_seconds, *, release_on_arrival=False):
         if active_status not in (0, 1) or unit_seconds not in (1, 60):
             raise ValueError("Проверьте GIZMO_RESERVATION_ACTIVE_STATUS и GIZMO_RESERVATION_UNIT_SECONDS")
         self.gizmo = gizmo
@@ -41,6 +41,7 @@ class NativeBookings:
         self.bridge = bridge
         self.active_status = active_status
         self.unit_seconds = unit_seconds
+        self.release_on_arrival = release_on_arrival is True
         self.error = ""
         self.outcome = None
         self.calendar = []
@@ -273,7 +274,8 @@ class NativeBookings:
             return
         schedule, host_ids, reservations = self.observe()
         sources = {row["id"]: row for row in reservations}
-        state = self.server("sync", **schedule, cancel_started=True, arrival_protocol=1)
+        arrival_options = {"arrival_protocol": 1} if self.release_on_arrival else {}
+        state = self.server("sync", **schedule, cancel_started=True, **arrival_options)
         statuses = state.get("desk_statuses", {})
         idle_hosts = {row["host_id"] for row in schedule["hosts"] if row["status"] in ("free", "unavailable")}
         self.calendar = [
@@ -288,7 +290,8 @@ class NativeBookings:
         self.error = "Брони на ручной сверке: " + str(state["review_count"]) if state["review_count"] else ""
         # Occupancy was published before releasing any reservation. Never upload active user identities.
         occupied = {h["host_id"] for h in schedule["hosts"] if h["status"] != "free"}
-        for arrival in state.get("arrival_jobs", []):
+        arrivals = state.get("arrival_jobs", []) if self.release_on_arrival else []
+        for arrival in arrivals:
             if arrival.get("seat_release_requested") or arrival["host_id"] in occupied:
                 try:
                     self.release_attended_seat(arrival, host_ids.get(arrival["host_id"]))

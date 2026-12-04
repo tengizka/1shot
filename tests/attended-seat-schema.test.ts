@@ -12,7 +12,7 @@ Deno.test('real Desk login RPC and verified attendance obey Gizmo mode/lease/ava
   for (const migration of ['202611140048_booking_arrived_notes.sql','202611270001_native_bookings.sql',
     '202611290001_native_bookings_free_hosts.sql','20261202005009_gizmo_instant_entry.sql',
     '20261202014800_miniapp_cancel_started_reservation.sql','20261202023554_desk_cancel_started_reservation.sql',
-    '202612040001_desk_arrival.sql']) await db.exec(await Deno.readTextFile('supabase/migrations/'+migration));
+    '202612040001_desk_instant_entry.sql','202612040002_desk_arrival.sql']) await db.exec(await Deno.readTextFile('supabase/migrations/'+migration));
   await db.exec('update club_settings set enabled=true,flow_version=2');await db.query('select club_worker_lease($1)',[worker]);await db.exec('update club_worker set protocol=2');
   const q = async(sql:string,args:unknown[]=[]) => (await db.query<{r:any}>(sql,args)).rows[0]?.r;
   const rpc=(action:string,data:object={},w=worker)=>q('select club_native_worker($1,$2,$3) r',[w,action,JSON.stringify(data)]);
