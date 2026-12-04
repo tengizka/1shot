@@ -355,6 +355,39 @@ window.clubV2=false;
  syncWaitOwner();renderWait();
  // «Пока играешь»: straight into the market tab the guest needs at the PC.
  sessionScreen.querySelectorAll('[data-market]').forEach(b=>b.onclick=()=>{if(window.foodScreen)foodScreen.state.section=b.dataset.market;window.haptic?.('select');navTo('food')});
+ const ownLockButton=document.createElement('button');
+ ownLockButton.type='button';ownLockButton.className='btn-main btn-input-lock';ownLockButton.hidden=true;
+ ownLockButton.id='btn-input-lock-own-pc';
+ sessionScreen.querySelector('.session-actions').prepend(ownLockButton);
+ let ownLockBusy=false;
+ ownLockButton.onclick=async()=>{
+  const current=state.account?.session;
+  const previous=current?.guest_input_lock;
+  if(ownLockBusy||!accountFresh()||!current?.key||!['locked','unlocked'].includes(previous))return;
+  const unlock=previous==='locked',next=unlock?'unlocked':'locked',verb=unlock?'Разблокировать':'Заблокировать';
+  if(!await uiConfirm(verb+' ПК '+current.host_id+'?',{ok:verb}))return;
+  if(ownLockBusy||!accountFresh()||state.account?.session?.key!==current.key||
+    state.account.session.guest_input_lock!==previous)return;
+  ownLockBusy=true;renderSessionBanner();
+  let confirmed=false,problem='';
+  try{
+   const {id}=await command(unlock?'session_unlock':'session_lock',{session_key:current.key});
+   const deadline=Date.now()+25000;
+   while(Date.now()<deadline){
+    await sleep(1250);
+    if(state.account?.session?.key!==current.key){problem='Игровая сессия изменилась';break}
+    bundleCache=null;
+    const res=await call('account'), account=res.account?.data, change=res.commands?.find(c=>c.id===id);
+    if(account?.session?.key!==current.key){problem='Игровая сессия изменилась';break}
+    if(change&&['attention','rejected','failed'].includes(change.status)){problem=clubText(change.message)||'Gizmo не подтвердил операцию';break}
+    if(change?.status==='done'&&account.session.guest_input_lock===next){
+     state.account=account;state.accountTime=res.account?.updated_at;confirmed=true;break;
+    }
+   }
+  }catch(e){problem=clubText(e.message)}
+  finally{ownLockBusy=false;renderSessionBanner()}
+  toast(confirmed?(unlock?'ПК разблокирован':'ПК заблокирован'):(problem||'Gizmo не подтвердил операцию. Обратись к администратору'),confirmed?'ok':'err');
+ };
  /* Wait for Desk to confirm that the guest session has ended. */
  async function endOwnSession(sessionKey){
   window.oneshotLoader?.show('Завершаем сеанс','');let ok=false,text='';
@@ -385,6 +418,10 @@ window.clubV2=false;
  const hm=sec=>{const m=Math.floor(sec/60);return m>=60?Math.floor(m/60)+' ч '+String(m%60).padStart(2,'0')+' мин':m+' мин'};
  function renderSessionBanner(){checkConnecting();renderWait();
   const current=state.account?.session,fresh=accountFresh();sessionBanner.hidden=!current;sessionScreen.hidden=!current;
+  const lock=current?.guest_input_lock;
+  ownLockButton.hidden=!['unlocked','locked'].includes(lock)&&!ownLockBusy;
+  ownLockButton.disabled=ownLockBusy||!fresh||!current?.key;
+  ownLockButton.textContent=ownLockBusy?'Подтверждаем…':lock==='locked'?'Разблокировать ПК':'Заблокировать ПК';
   if($('ps-now'))$('ps-now').textContent=current?'ПК '+current.host_id:'—';
   document.getElementById('app').classList.toggle('has-session',!!current);document.getElementById('app').classList.toggle('session-mode',!!current);
   if(current){
