@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="../assets/fonts/unbounded.css">
 <link rel="stylesheet" href="../assets/fonts/resquare.css">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script>/* Full height from the first frame: Telegram may open the app half-height. */try{window.Telegram.WebApp.expand()}catch(e){}</script>
+<script src="telegram-viewport.js?v=1"></script>
 <script src="app-mode.js?v=1"></script>
 <style>
 :root {
@@ -39,8 +39,6 @@
   --safe-bot:    env(safe-area-inset-bottom, 0px);
 }
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html.tg-sticky{position:static;overflow-y:auto;overflow-x:hidden;overscroll-behavior:auto;height:auto}html.tg-sticky body{position:static;overflow-x:hidden}
-html.tg-sticky body{margin-top:100px;padding-bottom:100px;overflow-y:hidden}
 html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behavior:none;background:var(--bg);color:var(--t1);font-family:'Unbounded',sans-serif}
 .screen{position:fixed;inset:0;display:none;flex-direction:column;background:var(--bg)}
 .screen.active{display:flex}
@@ -656,30 +654,7 @@ let booking = { hostId: null, zone: null, isVip: false, dur: 1 };
 // TELEGRAM INIT
 // ═══════════════════════════════════════════════
 if (tg) {
-  tg.ready();
-  tg.expand();
-  tg.enableClosingConfirmation();
-  try { tg.setHeaderColor('#000000'); tg.setBackgroundColor('#000000'); } catch(e){}
-  // Stay expanded: a swipe inside the app must not fold it down.
-  // The official method silently does nothing when Telegram's version did not reach the page
-  // (e.g. after a redirect to the new domain), so the raw event is sent as well.
-  const noSwipe = () => {
-    try { tg.disableVerticalSwipes(); } catch(e){}
-    try { window.Telegram?.WebView?.postEvent('web_app_setup_swipe_behavior', false, { allow_vertical_swipe: false }); } catch(e){}
-  };
-  const keepOpen = () => { try { tg.expand(); } catch(e){} noSwipe(); };
-  keepOpen();
-  // Some Telegram builds ignore the first expand while the sheet is still sliding up: repeat until it holds.
-  for (const ms of [150, 400, 900, 1800, 3000]) setTimeout(() => { if (!tg.isExpanded) keepOpen(); }, ms);
-  // Some Telegram builds still fold the app on a pull-down despite the setting above.
-  // Then the page itself sits scrolled 100px down: a pull-down only scrolls it, the app stays open.
-  if (['ios','android'].includes(tg.platform)) {
-    const pad = 100, root = document.documentElement, body = document.body;
-    root.classList.add('tg-sticky');
-    const hold = () => { body.style.height = (innerHeight + pad) + 'px'; if (scrollY !== pad) scrollTo(0, pad); };
-    hold(); addEventListener('resize', hold); addEventListener('scroll', () => { if (scrollY < pad) scrollTo(0, pad); }, { passive: true });
-  }
-  try { tg.onEvent('activated', keepOpen); tg.onEvent('viewportChanged', e => { if (e?.isStateStable) { if (!tg.isExpanded) { try { tg.expand(); } catch(e){} } noSwipe(); } }); } catch(e){}
+  window.configureTelegramViewport?.(tg);
   if (!telegram_id) telegram_id = tg?.initDataUnsafe?.user?.id || 0;
 }
 
@@ -1369,6 +1344,6 @@ window.startDemoMode = function() {
 };
 </script>
 
-<link rel="stylesheet" href="guest-flow.css?v=1"><script src="guest-flow.js?v=1"></script>
+<link rel="stylesheet" href="guest-flow.css?v=1"><link rel="stylesheet" href="telegram-viewport.css?v=1"><script src="guest-flow.js?v=1"></script>
 </body>
 </html>

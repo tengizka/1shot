@@ -1,0 +1,16 @@
+/* Double-tap is not an app gesture. Keep ordinary scrolling, browser pinch where
+   allowed, and the floor plan's own drag/pinch handlers and scroll axes. */
+:where(html,body,.screen,.overlay,.ov-body,dialog,.bottom-nav,input,select,textarea,button,a){touch-action:manipulation}
+:root.tg-mini-app{
+ --safe-top:max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px));
+ --safe-bot:max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px));
+}
+:root.tg-fullscreen{
+ --safe-top:max(env(safe-area-inset-top,0px),calc(var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px)));
+ --safe-bot:max(env(safe-area-inset-bottom,0px),calc(var(--tg-safe-area-inset-bottom,0px) + var(--tg-content-safe-area-inset-bottom,0px)));
+ --tg-app-left:max(env(safe-area-inset-left,0px),calc(var(--tg-safe-area-inset-left,0px) + var(--tg-content-safe-area-inset-left,0px)));
+ --tg-app-right:max(env(safe-area-inset-right,0px),calc(var(--tg-safe-area-inset-right,0px) + var(--tg-content-safe-area-inset-right,0px)));
+}
+.tg-fullscreen .screen,.tg-fullscreen .overlay{left:var(--tg-app-left);right:var(--tg-app-right)}
+.tg-fullscreen .club-booking-dialog{padding-bottom:calc(20px + var(--safe-bot));max-height:calc(100dvh - var(--safe-top) - 12px)}
+.tg-mobile :is(input:not([type=hidden]),textarea,select){font-size:16px!important}
