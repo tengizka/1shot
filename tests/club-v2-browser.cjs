@@ -20,6 +20,10 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
     if(b.action==='account')result={account:{data:{username:'guest',firstName:'Андрей',lastName:'Тест',birthDate:'2000-01-02',balance:321.5,available_time:5400,session},updated_at:new Date().toISOString()},commands,password_request:passwordRequest,telegram:{first_name:'Андрей',photo_url:'https://club.test/avatar.svg'}};
     if(b.action==='create_v2'){const now=new Date().toISOString();rows.push({id:'b'+rows.length,host_id:b.host_id,mode:b.mode==='instant'?'arrival':b.mode,protocol:2,instant:b.mode==='instant',for_friend:b.for_friend,duration_kind:b.duration_kind,starts_at:now,ends_at:new Date(Date.now()+3600000).toISOString(),hold_until:new Date(Date.now()+3600000).toISOString(),status:b.mode==='instant'?'in_session':'holding'});if(b.mode==='instant')session={key:'session-1',host_id:b.host_id,last_login:now};result={booking_id:rows.at(-1).id}}
     if(b.action==='enter'){const row=rows.find(x=>x.id===b.id);row.status='in_session';session={key:'session-2',host_id:row.host_id,last_login:new Date().toISOString()}}if(b.action==='cancel')rows.find(x=>x.id===b.id).status='cancelled';if(b.action==='command'&&['lock','logout'].includes(b.kind)){result={id:'cmd-'+b.kind+'-'+commands.length};commands.unshift({id:result.id,kind:b.kind,status:'done',message:''})}
+    if(b.action==='command'&&['session_lock','session_unlock'].includes(b.kind)){
+     result={id:'cmd-'+b.kind};const cmd={id:result.id,kind:b.kind,status:'queued'};commands.unshift(cmd);
+     setTimeout(()=>{session.guest_input_lock=b.kind==='session_lock'?'locked':'unlocked';cmd.status='done'},650);
+    }
     return route.fulfill({contentType:'application/json',body:JSON.stringify(result)});
    }
    return route.abort();
@@ -32,6 +36,17 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   await page.waitForSelector('#session-screen:not([hidden])');await page.waitForSelector('#oneshot-overlay',{state:'hidden'});
   assert.equal(await page.locator('#session-screen .session-scene').isVisible(),true,'mascot at the PC');assert.match(await page.locator('#session-screen .session-time').innerText(),/1 ч 30 мин|1 ч 29 мин/);
   assert.equal(await page.locator('#btn-session-manage').count(),0,'no «Управление сессией»');if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/session.png'});
+  const lock=page.locator('#btn-input-lock-own-pc');
+  assert.equal(await lock.isVisible(),false,'capability is opt-in');
+  session.guest_input_lock='unlocked';
+  await page.evaluate(()=>dispatchEvent(new Event('club:resume')));
+  await lock.waitFor();assert.equal(await lock.textContent(),'Заблокировать ПК');
+  for(const [command,label] of [['session_lock','Разблокировать ПК'],['session_unlock','Заблокировать ПК']]){
+   await lock.click();await page.locator('#ui-confirm .ok').click();
+   await page.waitForFunction(()=>document.querySelector('#btn-input-lock-own-pc').textContent==='Подтверждаем…');
+   await page.waitForFunction(label=>document.querySelector('#btn-input-lock-own-pc').textContent===label,label);
+   assert.deepEqual(requests.find(r=>r.kind===command).payload,{session_key:'session-1'});
+  }
   await page.locator('#session-screen .sq-rent').click();await page.waitForSelector('#ov-food.open');assert.equal(await page.evaluate(()=>foodScreen.state.section),'rent','«Аренда» opens the rental tab');await page.evaluate(()=>navTo('hall'));await page.waitForSelector('#session-screen:not([hidden])');
   await page.locator('#my-session-banner').evaluate(b=>b.click());await page.waitForSelector('.current-session');assert.equal(await page.locator('.club-reservation input').count(),0);
   assert.equal(await page.locator('#friend-option').count(),0);assert.equal(await page.getByRole('button',{name:'Забронировать для друга',exact:true}).count(),0);
