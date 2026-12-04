@@ -13,12 +13,12 @@ begin
    -- After the real end time the historical reservation is spent regardless of an uncertain
    -- detach. Do not leave an attended guest blocked from creating future reservations.
    update club_native_bookings set status='completed',changed_at=now(),message=null
-    where status='review' and seat_release_requested and ends_at<=now();
+    where host_id='104' and status='review' and seat_release_requested and ends_at<=now();
    select coalesce(jsonb_agg(jsonb_build_object('id',id,'host_id',host_id,'gizmo_id',gizmo_id,
     'gizmo_user_id',gizmo_user_id,'starts_at',starts_at,'ends_at',ends_at,
     'seat_release_requested',seat_release_requested)),'[]'::jsonb) into jobs
-   from club_native_bookings where (status='confirmed' and starts_at<=now() and ends_at>now())
-     or (status='review' and seat_release_requested and ends_at>now());
+   from club_native_bookings where host_id='104' and ((status='confirmed' and starts_at<=now() and ends_at>now())
+     or (status='review' and seat_release_requested and ends_at>now()));
    ret:=ret||jsonb_build_object('arrival_jobs',jobs);
   end if;
   return ret;
@@ -26,7 +26,7 @@ begin
  perform 1 from club_settings where id and booking_backend='gizmo' for update;
  if not found or not exists(select from club_worker where worker_id=p_worker and lease_until>now()+interval '10 seconds') then
   raise exception 'lease_expired'; end if;
- select * into b from club_native_bookings where id=(p_data->>'id')::uuid and gizmo_id=(p_data->>'gizmo_id')::integer for update;
+ select * into b from club_native_bookings where host_id='104' and id=(p_data->>'id')::uuid and gizmo_id=(p_data->>'gizmo_id')::integer for update;
  if not found then return jsonb_build_object('ok',false); end if;
  if p_action='arrival_done' then
   if b.status='completed' and b.seat_release_requested then return jsonb_build_object('ok',true); end if;

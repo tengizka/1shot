@@ -16,7 +16,7 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
   <header class="bk-hero native-hero">
    <h2 id="gizmo-seat"></h2><span class="bk-room" id="gizmo-room"></span><p class="bk-specs" id="gizmo-specs"></p>
   </header>
-  <button type="button" id="gizmo-instant" class="bk-now" hidden><span><b>Войти сейчас</b><small>Уже в клубе? Аккаунт откроется на ПК</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+  <button type="button" id="gizmo-instant" class="bk-now" hidden><span><b>Войти сейчас</b><small>Уже в клубе?<br>Аккаунт откроется на ПК.</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
   <p id="gizmo-info" role="status"></p>
   <div class="gizmo-times" id="gizmo-times">
    <div class="native-slot-heading"><h3>Забронировать</h3><button type="button" id="gizmo-expand" aria-label="Все слоты" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></button></div>
@@ -247,8 +247,8 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
    const booking={id:request.id,host_id:id,starts_at:new Date(start).toISOString(),ends_at:new Date(end).toISOString()};
    const result=await call('native_create',booking);
    request=null;
+   showMine({...booking,status:result.status});
    await refresh();
-   if (sheet.open) showMine({...booking,status:result.status});
    updateSchedule();
   } catch (error) {
    if (sheet.open) $('club-error').textContent=clubText(error.message)||'Не удалось отправить заявку. Проверьте «Мои брони».';

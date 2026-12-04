@@ -72,7 +72,7 @@ jobs:
       - name: Test manual reservation safety
         run: python -m unittest discover -s tests -p test_manual_controller.py
       - name: Test native bookings and arrival opt-in
-        run: python -m unittest tests.test_native_bookings tests.test_attended_seat
+        run: python -m unittest tests.test_native_bookings tests.test_attended_seat tests.test_session_locks
       - name: Test local backend configuration
         run: python -m unittest discover -s tests -p test_local_backend.py
       - name: Test strict registration
@@ -149,12 +149,12 @@ jobs:
           retention-days: 30
           if-no-files-found: error
   release:
-    # Single authorized 4.2.12 rollout from the tested candidate; ordinary pushes do not publish.
+    # Single authorized 4.2.13 rollout from the tested candidate; ordinary pushes do not publish.
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.publish) ||
       (github.event_name == 'push' &&
        github.ref == 'refs/heads/codex/desk-booking-fixes-20261204' &&
-       github.event.head_commit.message == 'Publish checked Desk 4.2.12 without automatic arrival release')
+       github.event.head_commit.message == 'Publish Desk 4.2.13 with PC 104 pilots disabled by default')
     needs: [browser-regression, build]
     runs-on: ubuntu-latest
     permissions:

@@ -33,7 +33,7 @@ def linked_users(row):
 
 
 class NativeBookings:
-    def __init__(self, gizmo, cloud, bridge, active_status, unit_seconds, *, release_on_arrival=False):
+    def __init__(self, gizmo, cloud, bridge, active_status, unit_seconds, *, release_on_arrival=False, arrival_pilot_pc=None):
         if active_status not in (0, 1) or unit_seconds not in (1, 60):
             raise ValueError("Проверьте GIZMO_RESERVATION_ACTIVE_STATUS и GIZMO_RESERVATION_UNIT_SECONDS")
         self.gizmo = gizmo
@@ -41,7 +41,8 @@ class NativeBookings:
         self.bridge = bridge
         self.active_status = active_status
         self.unit_seconds = unit_seconds
-        self.release_on_arrival = release_on_arrival is True
+        self.arrival_pilot_pc = arrival_pilot_pc
+        self.release_on_arrival = release_on_arrival is True and bool(arrival_pilot_pc)
         self.error = ""
         self.outcome = None
         self.calendar = []
@@ -292,7 +293,7 @@ class NativeBookings:
         occupied = {h["host_id"] for h in schedule["hosts"] if h["status"] != "free"}
         arrivals = state.get("arrival_jobs", []) if self.release_on_arrival else []
         for arrival in arrivals:
-            if arrival.get("seat_release_requested") or arrival["host_id"] in occupied:
+            if arrival["host_id"] == self.arrival_pilot_pc and (arrival.get("seat_release_requested") or arrival["host_id"] in occupied):
                 try:
                     self.release_attended_seat(arrival, host_ids.get(arrival["host_id"]))
                 except ApiError:
