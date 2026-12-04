@@ -254,9 +254,8 @@ class NativeBookings:
         schedule, host_ids, reservations = self.observe()
         sources = {row["id"]: row for row in reservations}
         arrival_options = {"arrival_protocol": 1} if self.release_on_arrival else {}
-        if self.release_on_arrival and self.arrival_pilot_pc == "104":
-            arrival_options["remote_start_pc"] = "104"
-        state = self.server("sync", **schedule, cancel_started=True, self_cancel_version=2, **arrival_options)
+        state = self.server("sync", **schedule, cancel_started=True, self_cancel_version=2,
+                            remote_start_version=2, **arrival_options)
         statuses = state.get("desk_statuses", {})
         idle_hosts = {row["host_id"] for row in schedule["hosts"] if row["status"] in ("free", "unavailable")}
         self.calendar = [

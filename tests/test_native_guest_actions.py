@@ -104,7 +104,7 @@ class NativeGuestActionsTests(unittest.TestCase):
                                  endDate=(utcnow()+timedelta(hours=1)).isoformat())]
                 self.run_phase();self.assertEqual((self.phase,self.logins),('rejected',0))
 
-    def test_changed_account_paid_manual_group_nonpilot_and_restart_do_not_login(self):
+    def test_changed_account_paid_manual_group_non_pc_and_restart_do_not_login(self):
         for key,value in [('payment',250),('users',[{'userId':88},{'userId':77}]),('note','manual'),('hosts',[{'hostId':7,'preferedUserId':56}])]:
             with self.subTest(field=key),patch.dict(self.row,{key:value}):
                 self.phase='queued';self.run_phase();self.assertEqual((self.phase,self.logins),('rejected',0))
@@ -112,8 +112,19 @@ class NativeGuestActionsTests(unittest.TestCase):
         self.assertEqual((self.phase,self.logins),('rejected',0))
         self.g.user.return_value.pop('isDisabled');self.host['state']=2;self.phase='queued';self.run_phase()
         self.assertEqual((self.phase,self.logins),('rejected',0))
-        self.host['state']=0;self.worker.arrival_pilot_pc='103';self.phase='queued';self.run_phase()
+        self.host['state']=0;self.job['host_id']='1';self.phase='queued';self.run_phase()
         self.assertEqual((self.phase,self.logins),('queued',0))
+
+    def test_remote_start_on_another_pc_without_enabling_the_old_pilot(self):
+        self.worker.release_on_arrival=False
+        self.host['number']=106
+        self.job['host_id']='106'
+        self.run_phase()
+        self.assertEqual((self.logins,self.removals),(1,0))
+        self.g.sessions.return_value=[{'hostId':7,'hostNumber':106,'userId':88}]
+        self.run_phase()
+        self.assertEqual((self.logins,self.removals,self.confirmed),(1,1,True))
+        self.g.lock.assert_not_called()
 
     def test_never_transfer_other_session_or_overwrite_a_racing_login(self):
         for rows in ([{'hostNumber':104,'userId':90}], [{'hostNumber':101,'userId':88}], [{'hostId':7}],

@@ -111,11 +111,13 @@ class App:
         if self.stop.wait(30):return
         while True:
             try:
-                if self.updater.snapshot()['phase'] in ('downloading','ready','installing'):raise StopIteration
+                if self.updater.snapshot()['phase'] in ('downloading','installing'):raise StopIteration
                 state=self.updater.check()
-                if state.get('phase')=='available' and self.store.get('update.notified')!=state.get('latest'):
+                if state.get('phase')=='available':
+                    state=self.updater.download()  # Background verification; never restart the desk automatically.
+                if state.get('phase')=='ready' and self.store.get('update.notified')!=state.get('latest'):
                     self.store.set('update.notified',state.get('latest'))
-                    self.toast('update','Версия '+str(state.get('latest')),'Настройки → Обновление')
+                    self.toast('update','Версия '+str(state.get('latest'))+' готова','Настройки → Обновление → Установить')
             except (Exception,StopIteration):pass
             if self.stop.wait(6*3600):return
     def host_info(self,host):
@@ -205,7 +207,7 @@ class App:
         except Exception:return {'phase':'error','error':'Не удалось проверить обновления'}
     def download_update(self):
         state=self.updater.snapshot()
-        if state['phase']=='downloading':return state
+        if state['phase'] in ('checking','downloading','ready','installing'):return state
         threading.Thread(target=self.updater.download,daemon=True).start()
         return dict(state,phase='downloading',progress=0)
     def install_update(self):
