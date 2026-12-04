@@ -247,8 +247,8 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
    const booking={id:request.id,host_id:id,starts_at:new Date(start).toISOString(),ends_at:new Date(end).toISOString()};
    const result=await call('native_create',booking);
    request=null;
+   showMine({...booking,status:result.status});
    await refresh();
-   if (sheet.open) showMine({...booking,status:result.status});
    updateSchedule();
   } catch (error) {
    if (sheet.open) $('club-error').textContent=clubText(error.message)||'Не удалось отправить заявку. Проверьте «Мои брони».';

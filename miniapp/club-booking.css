@@ -38,3 +38,29 @@ input,textarea,[contenteditable="true"]{-webkit-user-select:text;user-select:tex
 .schedule-date-header{font-size:11px;color:#888;margin-bottom:6px;display:flex;gap:6px}
 .schedule-date-value{color:#fff;font-weight:600}
 
+
+/* Waiting replaces only the hall: profile, tariff and food tabs remain available. */
+.booking-wait-mode > :is(.hall-heading,.zone-tabs-wrap,.legend-bar,#hall-area,#gizmo-filter,#booking-bar,#my-session-banner){display:none!important}
+#booking-wait[hidden]{display:none}
+#booking-wait{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;color:#f7f8f2;padding:10px clamp(12px,4vw,24px) 20px}
+.wait-card{width:min(100%,500px);margin-inline:auto;display:grid;gap:12px;padding:clamp(14px,4vw,22px);border:1px solid #333a2a;border-radius:20px;background:#131613;background:radial-gradient(ellipse at 50% 24%,#232c18 0%,#131613 65%);font-family:Onest,sans-serif}
+.wait-heading{text-align:center}.wait-kicker{margin:0 0 7px;color:#a3ff10;letter-spacing:.13em;font-weight:800;font-size:10px}
+#wait-title{margin:0;font:700 clamp(21px,6vw,32px)/1.15 Unbounded,sans-serif}
+.wait-scene .session-scene{margin:auto;max-height:clamp(82px,21dvh,150px)}
+.wait-scene .ms-paw,.wait-scene .ms-light{animation:none}
+.wait-clock{transform-box:fill-box;transform-origin:center;animation:wait-breathe 3s ease-in-out infinite}
+@keyframes wait-breathe{50%{opacity:.6;transform:scale(.92)}}
+.wait-ticket{display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px 10px;padding:12px;background:#1a1e16;border:1px solid #343d2c;border-radius:12px}
+#wait-host{font:800 clamp(16px,5vw,22px)/1.2 Unbounded,sans-serif}
+#wait-room{color:#d5ddc8;font-size:11px;font-weight:800}
+#wait-time{grid-column:1/-1;color:#c2cbb8;font-variant-numeric:tabular-nums}
+#wait-time,#wait-status,#wait-hint,#wait-error{margin:0;overflow-wrap:anywhere;line-height:1.35}
+#wait-status{color:#f0f3eb;font-weight:750;font-size:13px}
+#wait-hint,#wait-error{font-size:12px;color:#b9c3ae}#wait-error{color:#ff989d}#wait-error:empty,#wait-hint:empty{display:none}
+.wait-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.wait-actions button{margin:0;min-height:44px;padding:8px 7px}
+#wait-cancel{border:1px solid #555449;border-radius:11px;background:#1f201b;color:#f5f4ed;font:750 13px/1.2 Onest,sans-serif}
+.wait-actions button:disabled{opacity:.5;cursor:default}
+.wait-help .bkw-title{font-size:clamp(22px,6vw,34px);line-height:1.2}
+@media(max-height:520px){.wait-card{gap:8px}.wait-scene .session-scene{max-height:80px}}
+@media(prefers-reduced-motion:reduce){.wait-clock{animation:none}}

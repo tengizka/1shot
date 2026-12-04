@@ -97,6 +97,7 @@ window.clubV2=false;
  /* One PC per guest: picking another one swaps the booking; the old one is cancelled after the new one is accepted. */
  const SWAPPABLE=['requested','waiting','holding'];
  window.openClubBooking=async(id,after)=>{
+  if(lockedByBooking()){navTo('hall');return}
   if(native.enabled){if(String(id)==='1')openClubContact();else native.open(String(id));return}
   if(!after&&liveHostStatus(hostsData[String(id)])!=='free'){window.showOccupied?.(id);return}
   const others=state.rows.filter(b=>!terminal.has(b.status)&&b.status!=='in_session'&&b.host_id!==String(id));
@@ -121,7 +122,19 @@ window.clubV2=false;
   state.request ||= crypto.randomUUID();
   const start=state.mode==='scheduled'?state.arrival:null;
   const end=start?new Date(Date.parse(start)+30*60000).toISOString():null;
-  try{await call(state.protocol>=2?'create_v2':'create',{for_friend:state.forFriend,host_id:state.host,mode:state.mode,duration_kind:state.kind,starts_at:start,ends_at:end,client_request_id:state.request});state.request=null;dispatchEvent(new CustomEvent('club:booked',{detail:{mode:state.mode}}));if(state.replace){const old=state.replace;state.replace=null;for(const bid of old){try{await call('cancel',{id:bid})}catch(e){toast('Новая бронь есть, но прошлую снять не вышло. Отмени её в «Моих бронях»','err')}}}if(state.mode==='instant'){await refresh();startConnecting(state.host)}else await booked(state.host,start);fetchHosts()}
+  try{
+   const created=await call(state.protocol>=2?'create_v2':'create',{for_friend:state.forFriend,host_id:state.host,mode:state.mode,duration_kind:state.kind,starts_at:start,ends_at:end,client_request_id:state.request});
+   state.request=null;dispatchEvent(new CustomEvent('club:booked',{detail:{mode:state.mode}}));
+   if(state.replace){const old=state.replace;state.replace=null;for(const bid of old){try{await call('cancel',{id:bid})}catch(e){toast('Новая бронь есть, но прошлую снять не вышло. Отмени её в «Моих бронях»','err')}}}
+   if(state.mode==='instant'){await refresh();startConnecting(state.host)}
+   else{
+    const id=created.booking_id||created.id;
+    if(id){syncWaitOwner();rememberWait({id,host_id:state.host,mode:state.mode,duration_kind:state.kind,starts_at:start,ends_at:end,status:'requested'},false);renderWait()}
+    if(sheet.open)sheet.close();
+    await refresh();
+   }
+   fetchHosts();
+  }
   catch(e){$('club-error').textContent=clubText(e.message)||'Не удалось отправить бронь'}
   finally{state.busy=false;$('club-submit').disabled=false}
  }
@@ -183,26 +196,7 @@ window.clubV2=false;
   const row=state.rows.find(b=>b.host_id===c.host&&b.instant);
   if((row&&['attention','cancelled','expired'].includes(row.status))||Date.now()-c.since>120000){connecting=null;window.oneshotLoader?.hide(false);state.host=c.host;showMine()}}
  window.clubConnecting=()=>!!connecting;
- /* After a booking: the 1SHOT loader while the club takes it, then «Ждём вас». No "waiting for confirmation" wording. */
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
- async function booked(host,start){
-  if(sheet.open)sheet.close();
-  window.oneshotLoader?.show('Бронируем '+hostName(host),'');
-  const until=Date.now()+12000;let row=null;
-  do{await refresh();row=state.rows.find(b=>b.host_id===host&&!terminal.has(b.status));if(row&&row.status!=='requested')break;await sleep(1200)}while(Date.now()<until);
-  if(!row||['attention','cancelled','expired'].includes(row.status)){window.oneshotLoader?.hide(false);state.host=host;showMine();return}
-  window.oneshotLoader?.hide(true);setTimeout(()=>welcome(host,row.starts_at||start),window.oneshotLoader?600:0);
- }
- const hello=document.createElement('dialog');hello.id='bk-welcome';hello.className='bk-welcome';
- hello.innerHTML='<p class="bkw-tag">Бронь оформлена</p><h2 class="bkw-title">Ждём<br>вас</h2><div class="bkw-pc"><b></b><span></span></div><p class="bkw-time"></p><p class="bkw-note">Садись за свой ПК, аккаунт откроется сам. Если планы поменяются, бронь можно снять в зелёной плашке внизу.</p><button type="button" class="btn-main">Отлично</button>';
- document.body.append(hello);
- hello.querySelector('button').onclick=()=>hello.close();hello.addEventListener('close',()=>renderBar());hello.addEventListener('click',e=>{if(e.target===hello)hello.close()});
- function welcome(host,start){
-  const room=ROOMS[roomOf(host)]||ROOMS.std;
-  hello.querySelector('.bkw-pc b').textContent=hostName(host);hello.querySelector('.bkw-pc span').textContent=room[0];
-  hello.querySelector('.bkw-time').textContent=start?clubArrivalLabel(start):'';
-  window.haptic?.('ok');if(!hello.open)hello.showModal();renderBar();
- }
  /* Small green bar above the menu: the booking is always one tap away to manage or cancel. */
  const bar=document.createElement('button');bar.type='button';bar.id='booking-bar';bar.className='booking-bar';bar.hidden=true;
  bar.innerHTML='<span class="bb-dot"></span><span class="bb-text"></span><b>Управлять</b>';
@@ -210,7 +204,7 @@ window.clubV2=false;
  bar.onclick=()=>{const b=activeBooking();if(b){state.host=b.host_id;showMine()}};
  function activeBooking(){return state.rows.find(b=>!terminal.has(b.status)&&!['in_session','checkin_pending'].includes(b.status)&&!b.instant)}
  function renderBar(){
-  const b=hello.open?null:activeBooking();bar.hidden=!b;document.getElementById('app')?.classList.toggle('has-booking-bar',!!b);if(!b)return;
+  const b=lockedByBooking()?null:activeBooking();bar.hidden=!b;document.getElementById('app')?.classList.toggle('has-booking-bar',!!b);if(!b)return;
   const when=b.starts_at?clubArrivalLabel(b.starts_at):(b.hold_until?'до '+fmt(b.hold_until):'');
   const text=hostName(b.host_id)+(when?' · '+when:'')+(b.status==='attention'?' · подойди к админу':'');
   const node=bar.querySelector('.bb-text');if(node.textContent!==text)node.textContent=text;
@@ -235,6 +229,130 @@ window.clubV2=false;
  <div class="session-quick-row"><button type="button" class="sq-food" data-market="food"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 13H6Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg><b>Еда к ПК</b></button><button type="button" class="sq-rent" data-market="rent"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="5"/><path d="M12 3v6"/></svg><b>Аренда</b></button></div><div class="session-actions"><button type="button" class="btn-logout-pc" id="btn-logout-own-pc"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span>Завершить сеанс</span></button></div>
  </div>`;
  sessionBanner.after(sessionScreen);
+ // The hall stays covered on reload or network failure until a successful owner-specific read.
+ const waitScreen=document.createElement('section');waitScreen.id='booking-wait';waitScreen.hidden=true;
+ waitScreen.innerHTML=`<article class="wait-card" aria-labelledby="wait-title">
+  <header class="wait-heading"><p class="wait-kicker">1SHOT / ТВОЯ БРОНЬ</p><h1 id="wait-title">Ждём тебя</h1></header>
+  <div class="wait-scene"></div>
+  <div class="wait-ticket"><strong id="wait-host"></strong><span id="wait-room"></span><p id="wait-time"></p></div>
+  <p id="wait-status" role="status"></p>
+  <div class="wait-actions"><button type="button" class="btn-main" id="wait-start">Запустить</button><button type="button" id="wait-cancel">Отменить бронь</button></div>
+  <p id="wait-hint"></p><p id="wait-error" role="alert"></p>
+ </article>`;
+ sessionScreen.after(waitScreen);
+ const waitArt=sessionScreen.querySelector('.session-scene').cloneNode(true);
+ waitArt.querySelector('#ms-glow').id='wait-glow';
+ waitArt.querySelector('.ms-light').setAttribute('fill','url(#wait-glow)');
+ waitArt.querySelector('.ms-game').remove();
+ waitArt.querySelector('#ms-screen').remove();
+ waitArt.insertAdjacentHTML('beforeend','<g class="wait-clock" fill="none" stroke="#a3ff10" stroke-width="2.3" stroke-linecap="round"><circle cx="100" cy="76" r="13"/><path d="M100 68v8l6 3"/><circle cx="67" cy="90" r="1"/><circle cx="133" cy="90" r="1"/></g>');
+ waitScreen.querySelector('.wait-scene').append(waitArt);
+ const waitHelp=document.createElement('dialog');waitHelp.className='bk-welcome wait-help';
+ waitHelp.innerHTML='<p class="bkw-tag">1SHOT / СТАРТ</p><h2 class="bkw-title">Заходи в игру</h2><p class="bkw-note"></p><form method="dialog"><button class="btn-main">Понятно</button></form>';
+ document.body.append(waitHelp);
+ const waitDate=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short'});
+ const waitStorage='1shot.waitingBooking';
+ const waitOwner=()=>profile?.telegram_id&&profile?.gizmo_user_id?profile.telegram_id+':'+profile.gizmo_user_id:'';
+ const nativeWait=new Set(['queued','creating','confirmed','cancel_queued','cancelling','review']);
+ const legacyWait=new Set(['requested','waiting','holding','checkin_pending','attention','cancel_requested','release_requested']);
+ const waitPending=new Set(['cancel_queued','cancelling','cancel_requested']);
+ let waitOwnerKey='',knownBooking=null,waitVerified=false,waitBusy=false,waitFocus='';
+ function isWaiting(b){
+  if(b.native)return nativeWait.has(b.status)&&(!(Date.parse(b.ends_at)<=Date.now())||waitPending.has(b.status));
+  return !b.instant&&legacyWait.has(b.status);
+ }
+ function rememberWait(booking,verified){
+  knownBooking=booking||null;waitVerified=verified;
+  try{
+   if(booking)localStorage.setItem(waitStorage,JSON.stringify({owner:waitOwnerKey,booking:{
+    id:booking.id,host_id:booking.host_id,native:!!booking.native,status:booking.status,
+    starts_at:booking.starts_at,ends_at:booking.ends_at,hold_until:booking.hold_until,
+    mode:booking.mode,duration_kind:booking.duration_kind,protocol:booking.protocol,for_friend:booking.for_friend
+   }}));
+   else if(JSON.parse(localStorage.getItem(waitStorage)||'null')?.owner===waitOwnerKey)localStorage.removeItem(waitStorage);
+  }catch{}
+ }
+ function syncWaitOwner(){
+  const key=waitOwner();if(waitOwnerKey===key)return;
+  waitOwnerKey=key;knownBooking=null;waitVerified=false;waitFocus='';$('wait-error').textContent='';
+  try{
+   const saved=JSON.parse(localStorage.getItem(waitStorage)||'null');
+   if(key&&saved?.owner===key&&saved.booking?.id&&isWaiting(saved.booking))knownBooking=saved.booking;
+  }catch{}
+ }
+ function acceptWaitRows(legacy,nativeRows){
+  const origin=knownBooking?.native?nativeRows:legacy;
+  const own=[...(nativeRows||[]),...(legacy||[])].filter(isWaiting);
+  const updated=origin?.find(b=>knownBooking&&b.id===knownBooking.id);
+  if(updated&&isWaiting(updated))rememberWait(updated,true);
+  else if(own.length)rememberWait(own[0],true);
+  else if(origin)rememberWait(null,true);
+  else if(knownBooking)waitVerified=false;
+  renderWait();
+ }
+ function lockedByBooking(){syncWaitOwner();return !!knownBooking&&isWaiting(knownBooking)}
+ function canWaitStart(b){
+  if(!waitVerified||b.host_id==='1')return false;
+  if(b.native)return b.status==='confirmed'&&Date.parse(b.starts_at)<=Date.now()&&Date.parse(b.ends_at)>Date.now();
+  return b.status==='holding'&&!b.for_friend&&b.protocol>=2&&['free','reserved'].includes(liveHostStatus(hostsData[b.host_id]));
+ }
+ function canWaitCancel(b){
+  if(!waitVerified)return false;
+  return b.native?b.status==='queued'||b.status==='confirmed'&&(Date.parse(b.starts_at)>Date.now()||native.canCancelStarted(b.host_id)):
+   ['requested','waiting','holding','attention','checkin_pending','release_requested'].includes(b.status);
+ }
+ function renderWait(){
+  const waiting=lockedByBooking()&&!state.account?.session;
+  const changed=waitScreen.hidden===waiting;
+  waitScreen.hidden=!waiting;$('app').classList.toggle('booking-wait-mode',waiting);
+  if(!waiting){if(waitHelp.open)waitHelp.close();return}
+  const b=knownBooking,set=(id,value)=>{const node=$(id);if(node.textContent!==value)node.textContent=value};
+  const started=Date.parse(b.starts_at)<=Date.now(),cancelling=waitPending.has(b.status);
+  if(changed||waitFocus!==b.id){
+   waitFocus=b.id;$('wait-error').textContent='';pickSeat(null);window.hallMotion?.cancel();
+   if(sheet.open)sheet.close();
+   $('occupied-dialog')?.close();navTo('hall');
+  }
+  set('wait-host',hostName(b.host_id));set('wait-room',(ROOMS[roomOf(b.host_id)]||ROOMS.std)[0]);
+  const from=Date.parse(b.starts_at),ends=Date.parse(b.ends_at);
+  const fromDay=Number.isFinite(from)?waitDate.format(from):'',endDay=Number.isFinite(ends)?waitDate.format(ends):'';
+  set('wait-time',b.mode==='arrival'&&b.hold_until?'До '+fmt(b.hold_until)+' МСК':
+   fromDay?fromDay+' · '+fmt(from)+(endDay?'–'+(endDay===fromDay?'':endDay+' · ')+fmt(ends):'')+' МСК':'');
+  set('wait-title',cancelling?'Снимаем бронь':'Ждём тебя');
+  set('wait-status',cancelling?'Ждём подтверждения отмены от клуба.':
+   !waitVerified?'Проверяем бронь. Если нет связи, попробуй чуть позже.':
+   b.native?nativeStatuses[b.status]||'Бронь в клубе':statusNames[b.status]||'Бронь в клубе');
+  set('wait-hint',cancelling?'Карта вернётся, когда клуб подтвердит отмену.':
+   ['review','attention'].includes(b.status)?'Обратись к администратору клуба.':
+   b.native&&b.status==='confirmed'&&!started?'Запуск станет доступен с '+fmt(b.starts_at)+' МСК.':
+   b.native&&b.status==='confirmed'&&started&&!canWaitCancel(b)?'Для отмены после начала брони обратись к администратору.':
+   !b.native&&b.status==='holding'&&!(b.protocol>=2)?'Введи код из клуба в разделе «Мои брони».':'Чтобы снова увидеть карту, отмени бронь.');
+  $('wait-start').disabled=waitBusy||!canWaitStart(b);
+  $('wait-cancel').disabled=waitBusy||!canWaitCancel(b);
+ }
+ async function waitAction(kind){
+  const b=knownBooking;
+  if(waitBusy||!b||(kind==='start'?!canWaitStart(b):!canWaitCancel(b)))return;
+  if(kind==='start'&&b.native){
+   waitHelp.querySelector('.bkw-note').textContent='Подойди к '+hostName(b.host_id)+' и войди в свой аккаунт в Gizmo на компьютере. Если экран заблокирован, попроси администратора помочь.';
+   if(!waitHelp.open)waitHelp.showModal();return;
+  }
+  const cancel=kind==='cancel';
+  if(!await uiConfirm(cancel?'Отменить бронь '+hostName(b.host_id)+'?':`Начать сеанс на ${hostName(b.host_id)}?`,{ok:cancel?'Отменить бронь':'Запустить',danger:cancel}))return;
+  if(waitBusy||knownBooking?.id!==b.id||(cancel?!canWaitCancel(knownBooking):!canWaitStart(knownBooking)))return;
+  waitBusy=true;$('wait-error').textContent='';renderWait();
+  try{
+   const pendingRead=fetching;
+   await call(cancel?(b.native?'native_cancel':'cancel'):'enter',{id:b.id});
+   if(pendingRead)await pendingRead;
+   if(knownBooking?.id===b.id)rememberWait({...knownBooking,status:cancel?(b.native?'cancel_queued':'cancel_requested'):'checkin_pending'},true);
+   await refresh();
+  }catch(e){$('wait-error').textContent=clubText(e.message)||'Не получилось. Попробуй ещё раз.'}
+  finally{waitBusy=false;renderWait()}
+ }
+ $('wait-start').onclick=()=>waitAction('start');
+ $('wait-cancel').onclick=()=>waitAction('cancel');
+ syncWaitOwner();renderWait();
  // «Пока играешь»: straight into the market tab the guest needs at the PC.
  sessionScreen.querySelectorAll('[data-market]').forEach(b=>b.onclick=()=>{if(window.foodScreen)foodScreen.state.section=b.dataset.market;window.haptic?.('select');navTo('food')});
  /* Wait for Desk to confirm that the guest session has ended. */
@@ -265,7 +383,7 @@ window.clubV2=false;
   return Math.max(0,sec-(Date.now()-Date.parse(state.accountTime))/1000);
  }
  const hm=sec=>{const m=Math.floor(sec/60);return m>=60?Math.floor(m/60)+' ч '+String(m%60).padStart(2,'0')+' мин':m+' мин'};
- function renderSessionBanner(){checkConnecting();
+ function renderSessionBanner(){checkConnecting();renderWait();
   const current=state.account?.session,fresh=accountFresh();sessionBanner.hidden=!current;sessionScreen.hidden=!current;
   if($('ps-now'))$('ps-now').textContent=current?'ПК '+current.host_id:'—';
   document.getElementById('app').classList.toggle('has-session',!!current);document.getElementById('app').classList.toggle('session-mode',!!current);
@@ -334,17 +452,31 @@ window.clubV2=false;
   }catch{if(profile){profile.balance=null;fillProfile()}renderSessionBanner()}
   finally{accountPending=false}
  }
- let fetching=false;
+ let fetching=null;
  async function refresh(){
-  if(document.hidden||fetching||!window.clubV2||!profile||!tg?.initData)return;fetching=true;
-  try{const res=await call('list').catch(()=>({bookings:state.rows.filter(b=>!b.native)}));if(res.maintenance)return;
-   const nativeRows=native.enabled
-    ? await call('native_list').then(r=>r.bookings.map(b=>({...b,native:true}))).catch(()=>state.rows.filter(b=>b.native))
-    : [];
-   const rows=[...(res.bookings||[]),...nativeRows];
-   const changed=JSON.stringify(state.rows)!==JSON.stringify(rows);state.rows=rows;window.instantHostIds=new Set(state.rows.filter(b=>b.instant&&['requested','holding','checkin_pending'].includes(b.status)).map(b=>b.host_id));window.ownBookingIds=new Set(state.rows.filter(b=>!terminal.has(b.status)).map(b=>b.host_id));if(changed){renderHall()}renderBar();if(changed&&sheet.open&&!$('club-mine').hidden)mine()}
-  catch{/* A failed refresh never frees an owned PC in the UI. */}
-  finally{fetching=false}
+  syncWaitOwner();
+  if(document.hidden||!window.clubV2||!profile||!tg?.initData)return;
+  if(fetching)return fetching;
+  const owner=waitOwner();
+  fetching=(async()=>{
+   try{
+    const res=await call('list').catch(()=>null);
+    if(res?.maintenance)return;
+    const legacy=Array.isArray(res?.bookings)?res.bookings:null;
+    const nativeRows=native.enabled||knownBooking?.native
+      ? await call('native_list').then(r=>r.bookings.map(b=>({...b,native:true}))).catch(()=>null)
+      : [];
+    if(waitOwner()!==owner)return;
+    const rows=[...(legacy??state.rows.filter(b=>!b.native)),...(nativeRows??state.rows.filter(b=>b.native))];
+    const changed=JSON.stringify(state.rows)!==JSON.stringify(rows);state.rows=rows;
+    acceptWaitRows(legacy,nativeRows);
+    window.instantHostIds=new Set(rows.filter(b=>b.instant&&['requested','holding','checkin_pending'].includes(b.status)).map(b=>b.host_id));
+    window.ownBookingIds=new Set(rows.filter(b=>!terminal.has(b.status)).map(b=>b.host_id));
+    if(changed){renderHall()}renderBar();
+    if(changed&&sheet.open&&!$('club-mine').hidden)mine();
+   }catch{/* A failed refresh never frees an owned PC in the UI. */}
+  })().finally(()=>fetching=null);
+  return fetching;
  }
  async function init(){try{const c=await call('capabilities');pollFailures=0;if(c.maintenance)return;window.clubV2=!!c.enabled;$('profile-bookings').hidden=!window.clubV2;native.setBackend(c.booking_backend||'desk');state.protocol=c.protocol||1;window.pollBundleReady=c.poll_bundle===1&&state.protocol>=2;$('instant-mode').hidden=state.protocol<2;if(state.protocol>=2)setupAccount();if(window.clubV2){renderHall();refresh()}}catch{pollFailures=Math.min(pollFailures+1,3)}}
  let pollTimer=null,polling=false;
@@ -364,8 +496,11 @@ window.clubV2=false;
   describeSeat:id=>[...(ROOMS[roomOf(id)]||ROOMS.std),roomOf(id)],
   startInstant:host=>{state.host=host;startConnecting(host);fetchHosts()},
   showMine:booking=>{
+   syncWaitOwner();
    if(!state.rows.some(row=>row.id===booking.id))state.rows.push({...booking,native:true});
-   state.host=booking.host_id;showMine();renderBar();
+   state.host=booking.host_id;
+   const loaded=state.rows.find(row=>row.id===booking.id);
+   if(isWaiting(loaded)){rememberWait(loaded,true);renderWait();renderBar()}else if(sheet.open)showMine();
   },
   isBusy:()=>state.busy,setBusy:value=>{state.busy=value},
  });
@@ -374,12 +509,13 @@ window.clubV2=false;
  document.addEventListener('club:calendar',()=>{
   const key=state.rows.filter(b=>b.native&&b.status==='confirmed'&&Date.parse(b.starts_at)<=Date.now())
    .map(b=>b.id+':'+native.canCancelStarted(b.host_id)).join(',');
+  renderWait();
   if(key!==startedCancelKey&&sheet.open&&!$('club-mine').hidden&&!state.busy)mine();
   startedCancelKey=key;
  });
  init().then(()=>{if(!polling){clearTimeout(pollTimer);pollTimer=setTimeout(poll,5000)}});
  document.addEventListener('visibilitychange',()=>{clearTimeout(pollTimer);if(!document.hidden){bundleCache=null;poll()}});
- window.addEventListener('club:resume',()=>{bundleCache=null;poll()});
+ window.addEventListener('club:resume',()=>{renderWait();bundleCache=null;poll()});
  // Expire cached availability locally, without another network request.
  setInterval(()=>{if(!document.hidden&&profile){renderHall();renderSessionBanner();renderBar()}},5000);
 })();
