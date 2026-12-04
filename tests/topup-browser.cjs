@@ -25,13 +25,22 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   await page.locator('#nav-profile').click();await page.waitForSelector('#ov-profile .ov-balance');
   assert.equal(await page.locator('#ov-profile .bal-card').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(163, 255, 16)','lime balance cell');
   await page.locator('#ov-profile .bal-topup').click();await page.waitForSelector('#topup[open]');
-  await page.locator('#topup [data-sum="2000"]').click();assert.match(await page.locator('#topup .topup-bonus').innerText(),/4h STD/);
+  await page.locator('#topup [data-sum="2000"]').click();assert.match(await page.locator('#topup .guest-copy').innerText(),/начисляются отдельно/);
   await page.locator('#topup-amount').fill('50');assert.equal(await page.locator('#topup .topup-pay').isDisabled(),true,'below 100 ₽ cannot pay');
   await page.locator('#topup-amount').fill('1500');await page.locator('#topup .topup-pay').click();
   await page.waitForFunction(()=>window.__link);
   assert.equal(await page.evaluate(()=>window.__link),'https://pay.tbank.ru/abc');
   const cmd=requests.find(b=>b.action==='command');assert.equal(cmd.kind,'topup');assert.deepEqual(cmd.payload,{amount:1500});
   assert.match(await page.locator('#topup .topup-pay').innerText(),/ещё раз/i);
+  assert.match(await page.locator('#topup .topup-msg').innerText(),/Ждём зачисления/);
+  await page.locator('#topup .topup-close').click();await page.reload();
+  await page.waitForSelector('#splash',{state:'hidden'});
+  await page.locator('.app-header .balance-chip').click();
+  await page.waitForFunction(()=>document.querySelector('#topup .topup-pay').textContent.includes('ещё раз'));
+  await page.locator('#topup .topup-pay').click();
+  assert.equal(await page.evaluate(()=>window.__link),'https://pay.tbank.ru/abc');
+  assert.equal(requests.filter(b=>b.action==='command').length,1,'return and reload reuse one payment link');
+
   assert.deepEqual(errors,[]);
   console.log('Top-up PASS: balance chip on every section, lime profile cell, amount limits, bonus line, Desk link opened.');
  }finally{await browser.close()}

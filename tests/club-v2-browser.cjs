@@ -47,10 +47,10 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
    await page.waitForFunction(label=>document.querySelector('#btn-input-lock-own-pc').textContent===label,label);
    assert.deepEqual(requests.find(r=>r.kind===command).payload,{session_key:'session-1'});
   }
-  await page.locator('#session-screen .sq-rent').click();await page.waitForSelector('#ov-food.open');assert.equal(await page.evaluate(()=>foodScreen.state.section),'rent','«Аренда» opens the rental tab');await page.evaluate(()=>navTo('hall'));await page.waitForSelector('#session-screen:not([hidden])');
-  await page.locator('#my-session-banner').evaluate(b=>b.click());await page.waitForSelector('.current-session');assert.equal(await page.locator('.club-reservation input').count(),0);
+  await page.locator('#session-screen .sq-rent').click();await page.waitForSelector('#ov-food.open');assert.equal(await page.evaluate(()=>foodScreen.state.section),'rent','«Аренда» opens the rental tab');await page.locator('#nav-my').click();await page.waitForSelector('#session-screen:not([hidden])');
+  assert.equal(await page.locator('.club-reservation input').count(),0);
   assert.equal(await page.locator('#friend-option').count(),0);assert.equal(await page.getByRole('button',{name:'Забронировать для друга',exact:true}).count(),0);
-  await page.getByRole('button',{name:'Завершить мою сессию',exact:true}).click();await page.locator('#ui-confirm .ok').click();await page.waitForSelector('#oneshot-overlay.open');await page.waitForFunction(()=>/Сеанс завершён/.test(document.querySelector('#toasts')?.textContent||''));assert.doesNotMatch(await page.locator('body').innerText(),/подтвержд/i);
+  await page.getByRole('button',{name:'Завершить сеанс',exact:true}).click();await page.locator('#ui-confirm .ok').click();await page.waitForSelector('#oneshot-overlay.open');await page.waitForFunction(()=>/Сеанс завершён/.test(document.querySelector('#toasts')?.textContent||''));assert.doesNotMatch(await page.locator('body').innerText(),/подтвержд/i);
   const logout=requests.find(b=>b.action==='command'&&b.kind==='logout');assert.equal(logout.payload.session_key,'session-1');assert.ok(!('gizmo_user_id' in logout));
   await page.waitForSelector('#oneshot-overlay',{state:'hidden'});await page.locator('#nav-profile').click();await page.waitForSelector('.prof-ava img');
   assert.equal(await page.locator('#prof-name').textContent(),'Андрей');assert.match(await page.locator('#prof-balance').textContent(),/321/);assert.equal(await page.locator('#account-birthday').inputValue(),'2000-01-02');assert.equal(await page.locator('#account-birthday').getAttribute('readonly'),'');assert.equal(await page.locator('.profile-booking').count(),0);assert.equal(await page.locator('#ov-profile #club-my-bookings').count(),0);
@@ -61,12 +61,12 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   await page.locator('#request-password').click();await page.locator('#ui-confirm .ok').click();assert.ok(requests.some(b=>b.kind==='password_request'));
   rows.push({id:'scheduled-own',ends_at:new Date(Date.now()+1800000).toISOString(),host_id:'21',status:'holding',mode:'scheduled',protocol:2,starts_at:new Date().toISOString(),hold_until:new Date(Date.now()+1800000).toISOString()});
   for(const status of ['done','rejected']){
-   passwordRequest={kind:'password_request',status,message:status==='done'?'Услуга предоставлена: пароль проверен в Gizmo':'Закрыта без выполнения'};await page.waitForFunction(s=>document.querySelector('#password-result')?.dataset.status===s,status);await page.evaluate(()=>navTo('hall'));await page.waitForSelector('#session-screen:not([hidden])');
+   passwordRequest={kind:'password_request',status,message:status==='done'?'Услуга предоставлена: пароль проверен в Gizmo':'Закрыта без выполнения'};await page.waitForFunction(s=>document.querySelector('#password-result')?.dataset.status===s,status);await page.locator('#nav-my').click();await page.waitForSelector('#session-screen:not([hidden])');
    assert.equal(await page.locator('#club-booking[open]').count(),0,'session must not force a popup');
    assert.equal(await page.locator('#btn-lock-own-pc').count(),0,'one-way lock is no longer offered');
-   await page.locator('#my-session-banner').evaluate(b=>b.click());await page.waitForSelector('.current-session');assert.match(await page.locator('.current-session').innerText(),/ПК 11/);await page.locator('#club-close').click();
+   assert.match(await page.locator('#session-screen').innerText(),/ПК 11/);
    await page.locator('#nav-profile').click();await page.waitForFunction(s=>document.querySelector('#password-result')?.dataset.status===s,status);assert.match(await page.locator('#password-result').innerText(),status==='done'?/Услуга предоставлена/:/без выполнения/);
-   assert.equal(await page.locator('#club-my-bookings').count(),0);assert.doesNotMatch(await page.locator('#ov-profile').innerText(),/gizmo/i);await page.evaluate(()=>navTo('hall'));
+   assert.equal(await page.locator('#club-my-bookings').count(),0);assert.doesNotMatch(await page.locator('#ov-profile').innerText(),/gizmo/i);await page.locator('#nav-my').click();
   }
   assert.equal(await page.locator('#hall-area').isVisible(),false);assert.equal(await page.locator('#session-screen').isVisible(),true);
   session=null;await page.evaluate(()=>dispatchEvent(new Event('club:resume')));await page.waitForFunction(()=>!document.getElementById('app').classList.contains('session-mode'));

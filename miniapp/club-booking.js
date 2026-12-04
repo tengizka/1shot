@@ -1,6 +1,7 @@
 /* App-owned booking UI. Disabled until the backend is explicitly enabled. */
 window.clubV2=false;
 (() => {
+ let accountReceived=0,accountFor=0;
  const state={host:null,mode:'arrival',kind:'range',part:'start',start:[18,0],end:[19,0],request:null,rows:[],busy:false,protocol:1,forFriend:false,account:null,accountTime:null};
  const statusNames={requested:'Ждём тебя',waiting:'ПК пока занят · освободим к приходу',holding:'ПК ждёт тебя',checkin_pending:'Входим в аккаунт…',in_session:'Ты в игре',attention:'Подойди к администратору',cancel_requested:'Снимаем бронь',cancelled:'Отменена',expired:'Время ожидания истекло',completed:'Завершена'};
  const nativeStatuses={queued:'Оформляем бронь…',creating:'Оформляем бронь…',confirmed:'Бронь подтверждена',start_queued:'Запрос на вход отправлен',starting:'Клуб запускает сеанс…',attended:'Вход подтверждён, бронь снята',cancel_queued:'Отменяем бронь…',cancelling:'Отменяем бронь…',review:'Результат операции пока неизвестен',failed:'Не удалось забронировать'};
@@ -16,22 +17,41 @@ window.clubV2=false;
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000),started=performance.now();
   try{
    const result=await apiFetch(`${SUPA}/club-bookings`,{method:'POST',signal:controller.signal,body:JSON.stringify({action,initData:tg?.initData||'',...data})});
-   if(['capabilities','state'].includes(action))window.deskAvailability?.accept(result.desk,started,result.maintenance);
+   if(['capabilities','state','guest_snapshot'].includes(action))window.deskAvailability?.accept(result.desk,started,result.maintenance);
    return result;
-  }catch(e){if(['capabilities','state'].includes(action))window.deskAvailability?.failure();throw e}
+  }catch(e){if(['capabilities','state','guest_snapshot'].includes(action))window.deskAvailability?.failure();throw e}
   finally{clearTimeout(timer)}
  }
- let bundlePromise=null,bundleCache=null,bundleTime=0,pollFailures=0;
+ let bundlePromise=null,bundleCache=null,bundleTime=0,pollFailures=0,snapshotEnabled=false;
  window.getClubState=async()=>{
   if(bundlePromise)return bundlePromise;
   if(bundleCache&&Date.now()-bundleTime<1000)return bundleCache;
-  bundlePromise=rawCall('state').then(data=>{if(!Array.isArray(data.hosts)||!Array.isArray(data.bookings))throw Error('Обновите сервис клуба');if(data.booking_backend)native.setBackend(data.booking_backend);bundleCache=data;bundleTime=Date.now();pollFailures=0;return data}).catch(e=>{pollFailures=Math.min(pollFailures+1,3);throw e}).finally(()=>bundlePromise=null);
+  const owner=waitOwner(),sent=performance.now();
+  bundlePromise=rawCall(snapshotEnabled?'guest_snapshot':'state').then(data=>{
+   if(owner!==waitOwner())throw Error('Аккаунт изменился');
+   if(data.viewer&&profile&&owner!==String(data.viewer.telegram_id)+':'+String(data.viewer.gizmo_user_id)){
+    rememberWait(null,false);
+    state.rows=[];state.account=null;state.accountTime=null;accountFor=0;
+    window.ownBookingIds=new Set();window.instantHostIds=new Set();
+    clearProfile();profile=null;window.pollBundleReady=false;window.guestSnapshotReady=false;
+    showPublicHall();
+    beginGuestAuth({section:'my',login:true});
+    throw Error('Связь с аккаунтом изменилась');
+   }
+   if(!Array.isArray(data.hosts)||!Array.isArray(data.bookings))throw Error('Обновите сервис клуба');
+   if(!data.maintenance&&data.booking_backend)native.setBackend(data.booking_backend);
+   if(snapshotEnabled&&Object.hasOwn(data,'schedule'))native.acceptSchedule(data.schedule,sent);
+   bundleCache=data;bundleTime=Date.now();pollFailures=0;return data;
+  }).catch(e=>{pollFailures=Math.min(pollFailures+1,3);throw e}).finally(()=>bundlePromise=null);
   return bundlePromise;
  };
  async function call(action,data={}){
   if(window.pollBundleReady&&['list','account'].includes(action))return window.getClubState();
   const result=await rawCall(action,data);
-  if(!['capabilities','list','account','native_list','native_schedule'].includes(action)){bundleCache=null;clearTimeout(pollTimer);if(!document.hidden)pollTimer=setTimeout(poll,5000);}
+  if(!['capabilities','list','account','native_list','native_schedule','guest_snapshot'].includes(action)){
+   if(bundlePromise)await bundlePromise.catch(()=>null);
+   bundleCache=null;clearTimeout(pollTimer);if(!document.hidden)pollTimer=setTimeout(poll,5000);
+  }
   return result;
  }
  function open(from){
@@ -97,7 +117,7 @@ window.clubV2=false;
  /* One PC per guest: picking another one swaps the booking; the old one is cancelled after the new one is accepted. */
  const SWAPPABLE=['requested','waiting','holding'];
  window.openClubBooking=async(id,after)=>{
-  if(lockedByBooking()){navTo('hall');return}
+  if(window.clubBookingReadOnly?.()||window.deskAvailability?.blocked)return;
   if(native.enabled){if(String(id)==='1')openClubContact();else native.open(String(id));return}
   if(!after&&liveHostStatus(hostsData[String(id)])!=='free'){window.showOccupied?.(id);return}
   const others=state.rows.filter(b=>!terminal.has(b.status)&&b.status!=='in_session'&&b.host_id!==String(id));
@@ -115,7 +135,7 @@ window.clubV2=false;
  $('instant-mode').onclick=()=>{if(performance.now()-openedAt<350)return;state.mode='instant';submit()};
  $('club-submit').onclick=()=>{render();submit()};
  async function submit(){
-  if(state.busy)return;if(!tg?.initData){$('club-error').textContent='Откройте приложение через Telegram';return}
+  if(state.busy||window.clubBookingReadOnly?.()||window.deskAvailability?.blocked)return;if(!tg?.initData){$('club-error').textContent='Откройте приложение через Telegram';return}
   if(!state.after&&liveHostStatus(hostsData[state.host])!=='free'){$('club-error').textContent='ПК сейчас недоступен. Выберите свободный компьютер';return}
   if(state.mode==='scheduled'&&Date.parse(state.arrival)<=Date.now()+60000){renderSlots();render();$('club-error').textContent='Это время уже прошло. Выбери другое';return}
   state.busy=true;$('club-submit').disabled=true;$('club-error').textContent='';
@@ -186,7 +206,7 @@ window.clubV2=false;
  async function action(btn,name,data){if(state.busy)return;state.busy=true;btn.disabled=true;$('club-error').textContent='';try{await call(name,data);await refresh();mine()}catch(e){$('club-error').textContent=clubText(e.message)}finally{state.busy=false;btn.disabled=false}}
  /* Instant entry: dim the app, fill the 1SHOT logo until the club confirms the session, then reveal the session screen. */
  let connecting=null;
- function startConnecting(host){connecting={host:String(host),since:Date.now()};if(sheet.open)sheet.close();window.oneshotLoader?.show('Подключаем ПК '+host,'Входим в твой аккаунт. Не закрывай приложение');if(!window.oneshotLoader)showMine()}
+ function startConnecting(host){navTo('my');connecting={host:String(host),since:Date.now()};if(sheet.open)sheet.close();window.oneshotLoader?.show('Подключаем ПК '+host,'Входим в твой аккаунт. Не закрывай приложение');if(!window.oneshotLoader)showMine()}
  function checkConnecting(){if(!connecting)return;const c=connecting,session=accountFresh()&&state.account?.session;
   if(session&&String(session.host_id)===c.host){connecting=null;window.oneshotLoader?.hide(true);return}
   const row=state.rows.find(b=>b.host_id===c.host&&b.instant);
@@ -197,25 +217,22 @@ window.clubV2=false;
  const bar=document.createElement('button');bar.type='button';bar.id='booking-bar';bar.className='booking-bar';bar.hidden=true;
  bar.innerHTML='<span class="bb-dot"></span><span class="bb-text"></span><b>Управлять</b>';
  document.querySelector('.bottom-nav')?.before(bar);
- bar.onclick=()=>{const b=activeBooking();if(b){state.host=b.host_id;showMine()}};
- function activeBooking(){return state.rows.find(b=>!terminal.has(b.status)&&!['in_session','checkin_pending'].includes(b.status)&&!b.instant)}
- function renderBar(){
-  const b=lockedByBooking()?null:activeBooking();bar.hidden=!b;document.getElementById('app')?.classList.toggle('has-booking-bar',!!b);if(!b)return;
-  const when=b.starts_at?clubArrivalLabel(b.starts_at):(b.hold_until?'до '+fmt(b.hold_until):'');
-  const text=hostName(b.host_id)+(when?' · '+when:'')+(b.status==='attention'?' · подойди к админу':'');
-  const node=bar.querySelector('.bb-text');if(node.textContent!==text)node.textContent=text;
- }
- $('profile-bookings').onclick=()=>{state.host=null;showMine();refresh()};
+ bar.onclick=()=>navTo('my');
+ function renderBar(){bar.hidden=true;$('app').classList.remove('has-booking-bar')}
  function showMine(){native.hide();$('club-create').hidden=true;$('club-mine').hidden=false;$('club-pc').textContent='МОИ БРОНИ';$('club-error').textContent='';mine();open()}
 
- window.openOwnBooking=id=>{if(accountFresh()&&state.account?.session?.host_id===String(id)){state.host=String(id);showMine();return true}if(state.rows.some(b=>b.host_id===String(id)&&!terminal.has(b.status))){state.host=String(id);showMine();return true}return false};
+ window.openOwnBooking=id=>{
+  const host=String(id);
+  if(state.account?.session?.host_id===host||lockedByBooking()&&knownBooking?.host_id===host){navTo('my');return true}
+  return false;
+ };
  const sessionBanner=document.createElement('button');sessionBanner.id='my-session-banner';sessionBanner.className='my-session-banner';sessionBanner.type='button';sessionBanner.hidden=true;sessionBanner.innerHTML='<span><strong>Моя сессия</strong><small></small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>';
  document.querySelector('.app-header').insertAdjacentElement('afterend',sessionBanner);
  sessionBanner.onclick=()=>{state.host=null;showMine();$('club-pc').textContent='МОЯ СЕССИЯ'};
  const sessionScreen=document.createElement('section');sessionScreen.id='session-screen';sessionScreen.hidden=true;
  sessionScreen.innerHTML=`<div class="session-screen-content">
  <header class="session-hero">
-   <div><p class="session-live">В игре</p><h1 class="session-host"></h1></div>
+   <div><p class="session-live">В игре</p><h1 class="session-host"></h1><p class="session-room"></p></div>
    <svg class="session-scene" viewBox="0 0 200 124" aria-hidden="true"><defs><radialGradient id="ms-glow" cx="50%" cy="55%" r="50%"><stop offset="0" stop-color="#A3FF10" stop-opacity=".45"/><stop offset="1" stop-color="#A3FF10" stop-opacity="0"/></radialGradient><clipPath id="ms-screen"><rect x="34" y="46" width="132" height="60"/></clipPath></defs><ellipse class="ms-light" cx="100" cy="76" rx="92" ry="50" fill="url(#ms-glow)"/><g class="ms-head" transform="translate(61.75 0) scale(1.7)"><g class="ms-tilt"><g class="ms-ears"><polygon points="4.62219,10.7343 4.0874,16.197 9.32084,8.74788 9.32084,12.7971 12.0713,12.7971 12.0713,0 4.62219,10.7343"/><polygon points="0,17.4576 0,22.309 2.75043,22.309 2.82684,18.9474 6.26485,18.9474 6.26485,16.2352 4.08744,16.197 4.62223,10.7344 0,17.4576"/><polygon points="33.6545,16.197 37.0162,16.197 42.2497,8.74788 42.2497,12.8353 45,12.8353 45,0 33.6545,16.197"/></g><g class="ms-face"><polygon points="2.75043,33.3106 2.75043,22.309 0,22.309 0,42.1732 12.0713,24.6393 12.0713,12.7971 9.32088,12.7971 9.32088,23.7988 2.75043,33.3106"/><polygon points="35.6793,33.3107 35.6793,22.309 32.929,22.309 32.929,42.1733 44.962,24.6393 44.962,16.197 38.7353,16.197 38.7353,18.9474 42.2498,18.9474 42.2498,23.7988 35.6793,33.3107"/><polygon points="26.7404,28.3445 26.7404,18.1833 24.1045,18.1833 24.1045,28.3445 26.7404,28.3445"/><polygon points="24.1044,25.6707 20.0552,25.6707 20.0552,28.3446 24.1044,28.3446 24.1044,25.6707"/><polygon points="25.4032,32.9495 20.4105,32.9495 19.5,32.9495 18.0918,32.9495 18.0918,35.6616 22.7292,35.6616 25.4032,35.6616 25.4032,32.9495"/></g><g class="ms-eyes"><polygon points="23.3114,15 18.3187,15 17.4082,15 16,15 16,17.7122 20.6374,17.7122 23.3114,17.7122 23.3114,15"/><polygon points="35.3114,15 30.3187,15 29.4082,15 28,15 28,17.7122 32.6374,17.7122 35.3114,17.7122 35.3114,15"/></g></g></g><rect class="ms-monitor" x="32" y="44" width="136" height="64"/><g clip-path="url(#ms-screen)" class="ms-game"><line class="ms-ground" x1="34" y1="98" x2="166" y2="98"/><line class="ms-dust" x1="34" y1="101" x2="200" y2="101"/><g class="ms-runner"><g transform="translate(52 84) scale(.31)"><polygon points="4.62219,10.7343 4.0874,16.197 9.32084,8.74788 9.32084,12.7971 12.0713,12.7971 12.0713,0 4.62219,10.7343"/><polygon points="0,17.4576 0,22.309 2.75043,22.309 2.82684,18.9474 6.26485,18.9474 6.26485,16.2352 4.08744,16.197 4.62223,10.7344 0,17.4576"/><polygon points="33.6545,16.197 37.0162,16.197 42.2497,8.74788 42.2497,12.8353 45,12.8353 45,0 33.6545,16.197"/><polygon points="2.75043,33.3106 2.75043,22.309 0,22.309 0,42.1732 12.0713,24.6393 12.0713,12.7971 9.32088,12.7971 9.32088,23.7988 2.75043,33.3106"/><polygon points="35.6793,33.3107 35.6793,22.309 32.929,22.309 32.929,42.1733 44.962,24.6393 44.962,16.197 38.7353,16.197 38.7353,18.9474 42.2498,18.9474 42.2498,23.7988 35.6793,33.3107"/><polygon points="26.7404,28.3445 26.7404,18.1833 24.1045,18.1833 24.1045,28.3445 26.7404,28.3445"/><polygon points="24.1044,25.6707 20.0552,25.6707 20.0552,28.3446 24.1044,28.3446 24.1044,25.6707"/><polygon points="23.3114,15 18.3187,15 17.4082,15 16,15 16,17.7122 20.6374,17.7122 23.3114,17.7122 23.3114,15"/><polygon points="35.3114,15 30.3187,15 29.4082,15 28,15 28,17.7122 32.6374,17.7122 35.3114,17.7122 35.3114,15"/></g></g><g class="ms-cactus"><rect x="172" y="89" width="4" height="9"/><rect x="169" y="92" width="3" height="2"/><rect x="176" y="91" width="3" height="2"/></g><g class="ms-cloud"><rect x="150" y="56" width="12" height="3"/><rect x="153" y="53" width="6" height="3"/></g></g><rect class="ms-stand" x="94" y="108" width="12" height="6"/><rect class="ms-desk" x="8" y="118" width="184" height="3"/><g class="ms-keys"><rect x="24" y="113" width="52" height="5"/><rect x="124" y="113" width="52" height="5"/></g><g class="ms-paw ms-paw-l"><rect x="36" y="106" width="15" height="7"/></g><g class="ms-paw ms-paw-r"><rect x="149" y="106" width="15" height="7"/></g></svg>
  </header>
  <dl class="session-stats">
@@ -234,6 +251,8 @@ window.clubV2=false;
   <p id="wait-status" role="status"></p>
   <div class="wait-actions"><button type="button" class="btn-main" id="wait-start">Запустить</button><button type="button" id="wait-cancel">Отменить бронь</button></div>
   <p id="wait-hint"></p><p id="wait-error" role="alert"></p>
+  <button type="button" class="guest-secondary" id="wait-hall">Посмотреть зал</button>
+  <button type="button" class="guest-secondary" id="wait-contact" hidden>Связаться с клубом</button>
  </article>`;
  sessionScreen.after(waitScreen);
  const waitArt=sessionScreen.querySelector('.session-scene').cloneNode(true);
@@ -250,7 +269,7 @@ window.clubV2=false;
  const startPending=new Set(['start_queued','starting']);
  const legacyWait=new Set(['requested','waiting','holding','checkin_pending','attention','cancel_requested','release_requested']);
  const waitPending=new Set(['cancel_queued','cancelling','cancel_requested']);
- let waitOwnerKey='',knownBooking=null,waitVerified=false,waitBusy=false,waitFocus='',waitIntent='';
+ let waitOwnerKey='',knownBooking=null,waitVerified=false,waitBusy=false,waitFocus='',waitIntent='',bookingRead=false,bookingReadAt=0,displaySessionKey='';
  function awaitingSessionView(b){
   if(!b.native||b.status!=='attended')return false;
   const changed=Date.parse(b.changed_at),snap=Date.parse(state.accountTime);
@@ -271,15 +290,15 @@ window.clubV2=false;
    if(booking)localStorage.setItem(waitStorage,JSON.stringify({owner:waitOwnerKey,booking:{
     id:booking.id,host_id:booking.host_id,native:!!booking.native,status:booking.status,
     starts_at:booking.starts_at,ends_at:booking.ends_at,hold_until:booking.hold_until,
-    mode:booking.mode,duration_kind:booking.duration_kind,protocol:booking.protocol,for_friend:booking.for_friend,changed_at:booking.changed_at
+    mode:booking.mode,duration_kind:booking.duration_kind,protocol:booking.protocol,for_friend:booking.for_friend,changed_at:booking.changed_at,review_reference:booking.review_reference
    }}));
    else if(JSON.parse(localStorage.getItem(waitStorage)||'null')?.owner===waitOwnerKey)localStorage.removeItem(waitStorage);
   }catch{}
  }
  function syncWaitOwner(){
   const key=waitOwner();if(waitOwnerKey===key)return;
-  if(waitOwnerKey){state.account=null;state.accountTime=null}
-  waitOwnerKey=key;knownBooking=null;waitVerified=false;waitFocus='';$('wait-error').textContent='';
+  if(waitOwnerKey){state.account=null;state.accountTime=null;accountFor=0}
+  waitOwnerKey=key;knownBooking=null;waitVerified=false;waitFocus='';bookingRead=false;bookingReadAt=0;displaySessionKey='';bundleCache=null;$('wait-error').textContent='';
   try{
    const saved=JSON.parse(localStorage.getItem(waitStorage)||'null');
    if(key&&saved?.owner===key&&saved.booking?.id){
@@ -290,6 +309,7 @@ window.clubV2=false;
  }
  function acceptWaitRows(legacy,nativeRows){
   const origin=knownBooking?.native?nativeRows:legacy;
+  if(legacy&&nativeRows){bookingRead=true;bookingReadAt=performance.now()}
   const own=[...(nativeRows||[]),...(legacy||[])].filter(isWaiting);
   const updated=origin?.find(b=>knownBooking&&b.id===knownBooking.id);
   const cancelled=updated?.status==='cancelled'&&waitPending.has(knownBooking?.status);
@@ -302,51 +322,71 @@ window.clubV2=false;
   else if(origin)rememberWait(null,true);
   else if(knownBooking)waitVerified=false;
   renderWait();
-  if(cancelled)toast('Бронь на '+hostName(updated.host_id)+' отменена','ok');
+  if(cancelled){
+   if($('app').dataset.view==='my')navTo('hall');
+   toast('Бронь на '+hostName(updated.host_id)+' отменена','ok');
+  }
  }
  function lockedByBooking(){syncWaitOwner();return !!knownBooking&&isWaiting(knownBooking)}
+ window.clubBookingReadOnly=()=>{
+  const locked=lockedByBooking();
+  return locked||!!state.account?.session||!!profile&&window.clubV2&&(!bookingRead||performance.now()-bookingReadAt>30000);
+ };
+ window.clubMyState=()=>({booking:lockedByBooking()?knownBooking:null,session:state.account?.session||null,
+  bookingRead,readonly:window.clubBookingReadOnly()});
  function canWaitStart(b){
-  if(!waitVerified||b.host_id==='1')return false;
+  if(!waitVerified||window.deskAvailability?.blocked||b.host_id==='1')return false;
   if(b.native)return !state.account?.session&&b.status==='confirmed'&&native.remoteStartStatus(b.host_id,b.starts_at,b.ends_at)==='free';
   return b.status==='holding'&&!b.for_friend&&b.protocol>=2&&['free','reserved'].includes(liveHostStatus(hostsData[b.host_id]));
  }
  function canNativeCancel(b){
   const now=Date.now();
-  return b.status==='queued'||b.status==='confirmed'&&Date.parse(b.ends_at)>now&&
+  return b.status==='queued'||b.status==='creating'&&native.canQueueCancel()||b.status==='confirmed'&&Date.parse(b.ends_at)>now&&
    (Date.parse(b.starts_at)>now||native.canCancelStarted(b.host_id));
  }
  function canWaitCancel(b){
-  if(!waitVerified)return false;
+  if(!waitVerified||window.deskAvailability?.blocked)return false;
   return b.native?canNativeCancel(b):
    ['requested','waiting','holding','attention','checkin_pending','release_requested'].includes(b.status);
  }
  function renderWait(){
-  const waiting=lockedByBooking()&&!state.account?.session;
-  const changed=waitScreen.hidden===waiting;
-  waitScreen.hidden=!waiting;$('app').classList.toggle('booking-wait-mode',waiting);
+  const mine=lockedByBooking(), active=!!state.account?.session;
+  const waiting=mine&&!active;
+  if(waiting&&waitFocus!==knownBooking.id){
+   waitFocus=knownBooking.id;$('wait-error').textContent='';pickSeat(null);window.hallMotion?.cancel();
+   if(sheet.open)sheet.close();
+   $('occupied-dialog')?.close();
+   if($('app').dataset.view==='hall')navTo('my');
+  }else if(!mine)waitFocus='';
+  const my=$('app').dataset.view==='my';
+  waitScreen.hidden=!(waiting&&my);$('app').classList.toggle('booking-wait-mode',waiting&&my);
+  $('my-overview').hidden=!my||waiting||active;
+  $('nav-my-label').textContent=active?'Мой ПК':'Моя бронь';
+  if(!state.account?.session)displaySessionKey='';
+  if(my&&!waiting&&!active){
+   $('my-overview-copy').textContent=!profile?'Войди, чтобы посмотреть свои брони и сеансы.':
+    window.clubV2&&!bookingRead?'Проверяем бронь и активный сеанс.':'Активной брони или сеанса пока нет.';
+   $('my-overview-action').textContent=profile?'Выбрать ПК':'Войти';
+  }
   if(!waiting)return;
   const b=knownBooking,set=(id,value)=>{const node=$(id);if(node.textContent!==value)node.textContent=value};
   const started=Date.parse(b.starts_at)<=Date.now(),cancelling=waitPending.has(b.status),starting=startPending.has(b.status),attended=b.native&&b.status==='attended';
-  if(changed||waitFocus!==b.id){
-   waitFocus=b.id;$('wait-error').textContent='';pickSeat(null);window.hallMotion?.cancel();
-   if(sheet.open)sheet.close();
-   $('occupied-dialog')?.close();navTo('hall');
-  }
   set('wait-host',hostName(b.host_id));set('wait-room',(ROOMS[roomOf(b.host_id)]||ROOMS.std)[0]);
   const from=Date.parse(b.starts_at),ends=Date.parse(b.ends_at);
   const fromDay=Number.isFinite(from)?waitDate.format(from):'',endDay=Number.isFinite(ends)?waitDate.format(ends):'';
   set('wait-time',b.mode==='arrival'&&b.hold_until?'До '+fmt(b.hold_until)+' МСК':
    fromDay?fromDay+' · '+fmt(from)+(endDay?'–'+(endDay===fromDay?'':endDay+' · ')+fmt(ends):'')+' МСК':'');
-  set('wait-title',cancelling?'Снимаем бронь':starting?'Запускаем сеанс':attended?'Сеанс запущен':'Ждём тебя');
+  waitScreen.dataset.state=b.status;
+  set('wait-title',cancelling?'Снимаем бронь':starting?'Запускаем сеанс':attended?'Сеанс запущен':b.status==='review'?'Уточняем статус':'Ждём тебя');
   set('wait-status',waitIntent&&!cancelling&&!starting&&!attended?(waitIntent==='start'?'Отправляем запрос на вход…':'Отправляем запрос на отмену…'):
    cancelling?'Ждём подтверждения отмены от клуба.':
-   !waitVerified?'Проверяем бронь. Если нет связи, попробуй чуть позже.':
+   !waitVerified?b.status==='confirmed'?'Подтверждённая бронь · сохранённая копия':'Проверяем статус. Изменения пока недоступны.':
    b.native?nativeStatuses[b.status]||'Бронь в клубе':statusNames[b.status]||'Бронь в клубе');
   const startStatus=b.native&&b.status==='confirmed'&&waitVerified?native.remoteStartStatus(b.host_id,b.starts_at,b.ends_at):null;
-  set('wait-hint',cancelling?'Карта вернётся, когда клуб подтвердит отмену.':
+  set('wait-hint',cancelling?'Место освободится после подтверждения клуба. Зал можно посмотреть уже сейчас.':
    starting?'Не нужно нажимать ещё раз. Бронь снимется после входа в аккаунт.':
    attended?'Обновляем данные твоего сеанса…':
-   b.native&&b.message?clubText(b.message):
+   b.native&&b.message?clubText(b.message)+(b.review_reference?' · № '+b.review_reference:''):
    ['review','attention'].includes(b.status)?'Результат операции пока не подтверждён. Повторно запрос не отправляем.':
    startStatus==='free'?(started?'Уже за этим ПК? Запусти сеанс в своём аккаунте.':'Пришёл раньше? ПК свободен. Можно запустить сеанс сейчас.'):
    startStatus==='busy'?'ПК сейчас занят. Чужой сеанс не прервётся.':
@@ -354,8 +394,12 @@ window.clubV2=false;
    startStatus==='unsupported'?'Удалённый запуск на этом ПК пока недоступен. Твоя бронь сохранена.':
    startStatus==='unavailable'?'ПК пока недоступен для запуска. Бронь сохранена.':
    startStatus==='unknown'?'Не видим свежий статус ПК. Бронь сохранена.':
-   !b.native&&b.status==='holding'&&!(b.protocol>=2)?'Введи код из клуба в разделе «Мои брони».':'Чтобы снова увидеть карту, отмени бронь.');
-  $('wait-start').disabled=waitBusy||!canWaitStart(b);
+   !b.native&&b.status==='holding'&&!(b.protocol>=2)?'Введи код из клуба в разделе «Мои брони».':'Бронь сохранена. Зал можно посмотреть без отмены.');
+  const help=b.native&&b.status==='confirmed'&&['unsupported','unavailable'].includes(startStatus);
+  $('wait-start').textContent=help?'Как войти на ПК':'Запустить';
+  $('wait-start').dataset.help=help?'yes':'no';
+  $('wait-contact').hidden=b.status!=='review'&&b.status!=='attention';
+  $('wait-start').disabled=!help&&(waitBusy||!canWaitStart(b));
   $('wait-cancel').disabled=waitBusy||!canWaitCancel(b);
  }
  async function waitAction(kind){
@@ -389,7 +433,13 @@ window.clubV2=false;
   }
   finally{waitBusy=false;waitIntent='';renderWait()}
  }
- $('wait-start').onclick=()=>waitAction('start');
+ $('wait-start').onclick=()=>{
+  if($('wait-start').dataset.help==='yes')return window.guestHall?.showPcHelp(hostName(knownBooking?.host_id||''));
+  return waitAction('start');
+ };
+ $('wait-hall').onclick=()=>navTo('hall');
+ $('wait-contact').onclick=()=>openClubContact();
+ $('my-overview-action').onclick=()=>profile?navTo('hall'):beginGuestAuth({section:'my',login:true});
  $('wait-cancel').onclick=()=>waitAction('cancel');
  syncWaitOwner();renderWait();
  // «Пока играешь»: straight into the market tab the guest needs at the PC.
@@ -455,21 +505,39 @@ window.clubV2=false;
   return Math.max(0,sec-(Date.now()-Date.parse(state.accountTime))/1000);
  }
  const hm=sec=>{const m=Math.floor(sec/60);return m>=60?Math.floor(m/60)+' ч '+String(m%60).padStart(2,'0')+' мин':m+' мин'};
- function renderSessionBanner(){checkConnecting();renderWait();
-  const current=state.account?.session,fresh=accountFresh();sessionBanner.hidden=!current;sessionScreen.hidden=!current;
+ function renderBookingView(){
+  renderWait();
+  const current=state.account?.session;
+  const shown=!!current&&$('app').dataset.view==='my';
+  sessionBanner.hidden=true;sessionScreen.hidden=!shown;
+  $('app').classList.toggle('has-session',!!current);
+  $('app').classList.toggle('session-mode',shown);
+ }
+ window.renderBookingView=renderBookingView;
+ function renderSessionBanner(){
+  checkConnecting();
+  const current=state.account?.session,fresh=accountFresh();
+  const pointer=current?.key||current?.host_id||'';
+  if(pointer&&pointer!==displaySessionKey){
+   displaySessionKey=pointer;
+   if($('app').dataset.view==='hall')navTo('my');
+  }
+  renderBookingView();
   const lock=current?.guest_input_lock;
   ownLockButton.hidden=!['unlocked','locked'].includes(lock)&&!ownLockBusy;
-  ownLockButton.disabled=ownLockBusy||!fresh||!current?.key;
+  ownLockButton.disabled=ownLockBusy||!fresh||!current?.key||window.deskAvailability?.blocked;
   ownLockButton.textContent=ownLockBusy?'Подтверждаем…':lock==='locked'?'Разблокировать ПК':'Заблокировать ПК';
   if($('ps-now'))$('ps-now').textContent=current?'ПК '+current.host_id:'—';
-  document.getElementById('app').classList.toggle('has-session',!!current);document.getElementById('app').classList.toggle('session-mode',!!current);
+
   if(current){
    sessionBanner.querySelector('small').textContent='ПК '+current.host_id;
    const set=(selector,value)=>{const node=sessionScreen.querySelector(selector);if(node.textContent!==value)node.textContent=value};
    set('.session-host','ПК '+current.host_id);
-   $('btn-logout-own-pc').disabled=!fresh||!current.key;
+   set('.session-room',(ROOMS[roomOf(current.host_id)]||ROOMS.std)[0]);
+   set('.session-live',fresh&&!window.deskAvailability?.blocked?'В игре':'Последний известный сеанс');
+   $('btn-logout-own-pc').disabled=!fresh||!current.key||window.deskAvailability?.blocked;
    set('.session-balance',Number.isFinite(state.account.balance)?state.account.balance.toLocaleString('ru-RU')+' ₽':'—');
-   const left=timeLeft();set('.session-time',left===null?'—':hm(left));sessionScreen.querySelector('.session-time-box').classList.toggle('low',left!==null&&left<900);
+   const left=fresh?timeLeft():null;set('.session-time',left===null?'—':hm(left));sessionScreen.querySelector('.session-time-box').classList.toggle('low',left!==null&&left<900);
   }
  }
 
@@ -483,7 +551,15 @@ window.clubV2=false;
   card.append(exit);box.append(card);
  }
  let accountSetup=false,accountPending=false,accountFeedback,passwordFeedback;
- function accountFresh(){return !!state.accountTime&&Date.now()-Date.parse(state.accountTime)<45000}
+ function setAccount(res){
+  if(res?.account){
+   state.account=res.account.data||null;state.accountTime=res.account.updated_at;
+   const now=Date.parse(res.server_time)||Date.now();
+   accountReceived=performance.now();accountFor=res.ready?.account===false?0:Math.min(45000,45000-(now-Date.parse(state.accountTime)));
+  }else if(res?.ready?.account===true){state.account=null;state.accountTime=null;accountFor=0}
+ }
+ function accountFresh(){return accountFor>0&&performance.now()-accountReceived<accountFor}
+
  function setupAccount(){
   if(accountSetup)return;accountSetup=true;
   const box=document.createElement('section');box.className='account-tools';
@@ -505,14 +581,14 @@ window.clubV2=false;
   const owner=waitOwner();
   try{
    const res=await call('account');if(owner!==waitOwner())return;
-   state.account=res.account?.data||null;state.accountTime=res.account?.updated_at;
+   setAccount(res);
    const data=state.account;
    if(data){
     const stats=$('profile-stats');if(stats){stats.replaceChildren();const stat=document.createElement('p');stat.textContent='Игровое время';const value=document.createElement('strong');value.textContent=Number.isFinite(data.statistics?.hours)?data.statistics.hours.toLocaleString('ru-RU',{maximumFractionDigits:1})+' ч':'Нет данных';stat.append(value);stats.append(stat);if($('ps-hours'))$('ps-hours').textContent=Number.isFinite(data.statistics?.hours)?Math.round(data.statistics.hours)+'h':'—';$('stats-period').textContent=data.statistics?.from&&data.statistics?.to?'Период · '+new Date(data.statistics.from).toLocaleDateString('ru-RU')+' — '+new Date(data.statistics.to).toLocaleDateString('ru-RU'):'Ожидаем статистику клуба';}
 
     profile.username=data.username||profile.username;profile.first_name=data.firstName||res.telegram?.first_name||profile.first_name;profile.last_name=data.lastName||'';
     profile.balance=typeof data.balance==='number'?data.balance:null;fillProfile();
-    if(accountFresh())$('balance-note').textContent='Баланс клуба · обновлён '+fmt(state.accountTime)+' МСК';
+    if(accountFresh()&&Number.isFinite(data.balance))$('balance-note').textContent='Баланс клуба · обновлён '+fmt(state.accountTime)+' МСК';
     const form=$('edit-account');if(form&&!form.contains(document.activeElement)&&!form.dataset.dirty){for(const key of ['firstName','lastName','email','mobilePhone'])form.elements[key].value=data[key]||'';$('account-birthday').value=data.birthDate?String(data.birthDate).slice(0,10):'Нет данных'}
     if(form&&!form.dataset.listening){form.dataset.listening='1';form.addEventListener('input',()=>form.dataset.dirty='1')}
    }
@@ -527,7 +603,10 @@ window.clubV2=false;
    if(latest||!pendingId)accountFeedback?.show(latest,latest?(clubText(latest.message)||({queued:'Запрос ожидает обработки',running:'Выполняется',done:'Изменения сохранены',attention:'Нужна проверка администратора'}[latest.status]||'Запрос обрабатывается')):'');
    if(latest?.status==='done'&&latest.id===pendingId){if((form.dataset.revision||'0')===form.dataset.sentRevision)delete form.dataset.dirty;delete form.dataset.pendingId;}
    if(sheet.open&&!$('club-mine').hidden&&!state.busy)mine();
-  }catch{if(profile){profile.balance=null;fillProfile()}renderSessionBanner()}
+  }catch{
+   if(profile)$('balance-note').textContent=Number.isFinite(profile.balance)&&state.accountTime?'Последний баланс · '+fmt(state.accountTime)+' МСК. Связь прервана.':'Баланс пока недоступен.';
+   renderSessionBanner();
+  }
   finally{accountPending=false}
  }
  let fetching=null;
@@ -539,24 +618,40 @@ window.clubV2=false;
   fetching=(async()=>{
    try{
     const res=await call('list').catch(()=>null);
-    if(res?.maintenance)return;
+    if(res?.maintenance){waitVerified=false;renderWait();return;}
     const legacy=Array.isArray(res?.bookings)?res.bookings:null;
-    const nativeRows=native.enabled||knownBooking?.native
+    const bundled=snapshotEnabled&&Array.isArray(res?.native_bookings);
+    const nativeRows=bundled?res.native_bookings.map(b=>({...b,native:true})):native.enabled||knownBooking?.native
       ? await call('native_list').then(r=>r.bookings.map(b=>({...b,native:true}))).catch(()=>null)
       : [];
     if(waitOwner()!==owner)return;
+    if(bundled)setAccount(res);
     const rows=[...(legacy??state.rows.filter(b=>!b.native)),...(nativeRows??state.rows.filter(b=>b.native))];
     const changed=JSON.stringify(state.rows)!==JSON.stringify(rows);state.rows=rows;
     acceptWaitRows(legacy,nativeRows);
+    if(bundled)renderSessionBanner();
     window.instantHostIds=new Set(rows.filter(b=>b.instant&&['requested','holding','checkin_pending'].includes(b.status)).map(b=>b.host_id));
-    window.ownBookingIds=new Set(rows.filter(b=>!terminal.has(b.status)).map(b=>b.host_id));
+    window.ownBookingIds=new Set(rows.filter(b=>isWaiting(b)).map(b=>b.host_id));
+    window.guestHall?.renderHistory(rows.filter(b=>terminal.has(b.status)).slice(0,6));
     if(changed){renderHall()}renderBar();
     if(changed&&sheet.open&&!$('club-mine').hidden)mine();
    }catch{/* A failed refresh never frees an owned PC in the UI. */}
   })().finally(()=>fetching=null);
   return fetching;
  }
- async function init(){try{const c=await call('capabilities');pollFailures=0;if(c.maintenance)return;window.clubV2=!!c.enabled;$('profile-bookings').hidden=!window.clubV2;native.setBackend(c.booking_backend||'desk');state.protocol=c.protocol||1;window.pollBundleReady=c.poll_bundle===1&&state.protocol>=2;$('instant-mode').hidden=state.protocol<2;if(state.protocol>=2)setupAccount();if(window.clubV2){renderHall();refresh()}}catch{pollFailures=Math.min(pollFailures+1,3)}}
+ async function init(){
+  try{
+   const c=await call('capabilities');pollFailures=0;if(c.maintenance)return;
+   window.clubV2=!!c.enabled;native.setBackend(c.booking_backend||'desk');
+   state.protocol=c.protocol||1;
+   snapshotEnabled=c.guest_snapshot===1;
+   window.pollBundleReady=!!profile&&!!tg?.initData&&c.poll_bundle===1&&state.protocol>=2;
+   window.guestSnapshotReady=snapshotEnabled&&window.pollBundleReady;
+   $('instant-mode').hidden=state.protocol<2;
+   if(state.protocol>=2&&profile)setupAccount();
+   if(window.clubV2){renderHall();refresh()}
+  }catch{pollFailures=Math.min(pollFailures+1,3)}
+ }
  let pollTimer=null,polling=false;
  async function poll(){
   clearTimeout(pollTimer);
@@ -565,7 +660,7 @@ window.clubV2=false;
   polling=true;
   try{
    if(window.deskAvailability?.manual||!window.clubV2||!profile||!tg?.initData||!window.pollBundleReady)await init();
-   if(!window.deskAvailability?.manual)await Promise.all([refresh(),refreshAccount(),profile?fetchHosts():Promise.resolve(),native.poll()]);
+   if(!window.deskAvailability?.manual)await Promise.all([refresh(),refreshAccount(),fetchHosts(),snapshotEnabled&&profile&&window.pollBundleReady?Promise.resolve():native.poll()]);
   }finally{polling=false;}
   const seconds=pollFailures?Math.min(60,20*2**pollFailures):5;
   clearTimeout(pollTimer);if(!document.hidden)pollTimer=setTimeout(poll,seconds*1000);
@@ -590,6 +685,13 @@ window.clubV2=false;
   renderWait();
   if(key!==startedCancelKey&&sheet.open&&!$('club-mine').hidden&&!state.busy)mine();
   startedCancelKey=key;
+ });
+ document.addEventListener('club:availability',()=>{
+  if(window.deskAvailability?.blocked){
+   if(sheet.open&&$('club-mine').hidden)sheet.close();
+   closeSheet();
+  }
+  renderSessionBanner();renderHall();
  });
  init().then(()=>{if(!polling){clearTimeout(pollTimer);pollTimer=setTimeout(poll,5000)}});
  document.addEventListener('visibilitychange',()=>{clearTimeout(pollTimer);if(!document.hidden){bundleCache=null;poll()}});

@@ -43,7 +43,7 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   await food.locator('.food-card .food-add').click();assert.equal(await food.getByRole('button',{name:'Добавить'}).isDisabled(),true,'one of each rental item');
   if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/rent.png'});
   await food.getByRole('button',{name:'Убрать'}).click();
-  assert.doesNotMatch(await food.innerText(),/когда сидишь за ПК/i,'no hint text under the menu');
+  assert.match(await food.innerText(),/когда сидишь за ПК/i,'clear delivery conditions');
   assert.equal(await page.evaluate(()=>{const b=document.querySelector('#ov-food .ov-body');return b.scrollWidth<=b.clientWidth}),true,'the market never scrolls sideways');
   assert.equal((await page.locator('#nav-food').textContent()).trim(),'Маркет');
   assert.equal(await page.evaluate(()=>{const n=document.querySelector('.bottom-nav').getBoundingClientRect(),o=document.querySelector('#ov-food').getBoundingClientRect(),hit=document.elementFromPoint(n.left+n.width/2,n.top+n.height/2);return n.height>0&&Math.abs(o.bottom-n.top)<=1&&!!hit?.closest('.bottom-nav')}),true,'the bottom menu stays visible and the section ends right on top of it');
@@ -83,7 +83,7 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
 
   // Accepted, then closed; a rejected call would also read "Закрыт", never "отменён".
   server.orders=[{...server.orders[0],status:'accepted',updated_at:new Date().toISOString()}];await page.evaluate(()=>{foodScreen.stop();foodScreen.start()});
-  await page.waitForFunction(()=>/Принят, несём/.test(document.querySelector('#ov-food .food-order').textContent));
+  await page.waitForFunction(()=>/Подтверждён клубом/.test(document.querySelector('#ov-food .food-order').textContent));
   server.orders=[{...server.orders[0],status:'closed',updated_at:new Date().toISOString()}];await page.evaluate(()=>{foodScreen.stop();foodScreen.start()});
   await page.waitForFunction(()=>/Закрыт/.test(document.querySelector('#ov-food .food-order-title').textContent));
   assert.doesNotMatch(await food.innerText(),/отмен/i);

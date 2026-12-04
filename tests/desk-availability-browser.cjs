@@ -26,19 +26,20 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
    if(url.pathname.endsWith('/hosts'))return route.fulfill({contentType:'application/json',body:'{"hosts":[]}'});
    return route.abort();
   });
-  const shown=()=>page.waitForSelector('#desk-availability[open]');
-  const hidden=()=>page.waitForFunction(()=>!document.querySelector('#desk-availability').open);
+  const shown=()=>page.waitForSelector('#club-health:not([hidden])');
+  const hidden=()=>page.waitForFunction(()=>document.querySelector('#club-health').hidden);
   const resume=()=>page.evaluate(()=>window.dispatchEvent(new Event('club:resume')));
   await page.goto('https://club.test/');await shown();
-  assert.equal(await page.textContent('#desk-availability-title'),'Ведутся тех. работы');
-  await page.keyboard.press('Escape');assert.equal(await page.locator('#desk-availability').getAttribute('open'),'');
+  assert.equal(await page.textContent('#club-health-title'),'Клуб пока не отвечает');
+  await page.keyboard.press('Escape');assert.equal(await page.locator('#club-health').isVisible(),true);
+  await page.locator('#guest-prices').click();await page.locator('#ov-tariffs.open').waitFor();await page.locator('#nav-hall').click();
   for(const [endpoint,action] of [['club-bookings','create_v2'],['club-bookings','command'],['club-auth','login'],['club-auth','register']]){
    const result=await page.evaluate(async({endpoint,action})=>{try{await apiFetch(`${SUPA}/${endpoint}`,{method:'POST',body:JSON.stringify({action})});return 'sent'}catch(e){return e.message}},{endpoint,action});
-   assert.match(result,/тех\. работы/);
+   assert.match(result,/Изменения недоступны/);
   }
   assert.ok(calls.every(x=>x==='capabilities'),'writes blocked before network');
-  const box=await page.locator('#desk-availability').boundingBox();
-  assert.ok(Math.abs(box.x+box.width/2-195)<2&&Math.abs(box.y+box.height/2-422)<2,'maintenance dialog centered');
+  const box=await page.locator('#club-health').boundingBox();
+  assert.ok(box.width<=390&&box.height<120,'offline banner is compact rather than modal');
   await page.screenshot({path:'/tmp/1shot-maintenance.png'});
   online=true;await hidden(); // automatic guest recovery, no reload
   await page.evaluate(()=>{
@@ -51,21 +52,21 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   await page.evaluate(()=>{testHidden=true;document.dispatchEvent(new Event('visibilitychange'))});
   await page.waitForTimeout(5500);assert.deepEqual(calls,[]);
   await page.evaluate(()=>{testHidden=false;document.dispatchEvent(new Event('visibilitychange'))});await hidden();
-  online=false;await shown();assert.equal(await page.textContent('#desk-availability-title'),'Ведутся тех. работы');
+  online=false;await shown();assert.equal(await page.textContent('#club-health-title'),'Клуб пока не отвечает');
   online=true;await resume();await hidden();
   await page.evaluate(()=>window.dispatchEvent(new Event('offline')));await shown();
-  assert.equal(await page.textContent('#desk-availability-title'),'Не удалось проверить связь');
+  assert.equal(await page.textContent('#club-health-title'),'Клуб пока не отвечает');
   missing=true;await resume();await shown();assert.equal(await page.evaluate(()=>deskAvailability.blocked),true);
   missing=false;await resume();await hidden();
   await page.evaluate(()=>localStorage.setItem('1shot_v2_profile',JSON.stringify({telegram_id:123,username:'guest',gizmo_user_id:7})));
   await page.reload();await hidden();await page.waitForTimeout(1000);calls.length=0;
   await page.waitForTimeout(5500);assert.deepEqual(calls,['state']);
   maintenance=true;await resume();
-  await page.waitForSelector('#desk-availability[open][data-state="manual"]');
-  assert.match(await page.textContent('#desk-availability-copy'),/окончания техработ/);
+  await page.waitForSelector('#club-health:not([hidden])[data-state="manual"]');
+  assert.match(await page.textContent('#club-health-copy'),/Просмотр доступен/);
   maintenance=false;await resume();await hidden();
   online=false;await shown();online=true;await hidden();
   assert.deepEqual(errors,[]);
-  console.log('PASS: guest/signed startup, blocked writes/Escape, auto loss/recovery, stale/delayed lease, hidden pause, safe errors and one bundled poll.');
+  console.log('PASS: guest/signed startup, blocked writes and usable offline tabs, auto loss/recovery, stale/delayed lease, hidden pause, safe errors and one bundled poll.');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

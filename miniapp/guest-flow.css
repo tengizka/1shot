@@ -1,0 +1,91 @@
+/* One shell, four navigation targets. Keep the 1SHOT typeface for titles, not small numbers. */
+#app>.bottom-nav{gap:0}
+#nav-hall{order:0!important}#nav-my{order:1!important}#nav-food{order:2!important}#nav-profile{order:3!important}
+#app>.bottom-nav .nav-btn{min-width:0;min-height:44px;white-space:nowrap;text-transform:none!important;letter-spacing:0;font:700 11px/1.1 Onest,system-ui,sans-serif}
+#app>.bottom-nav .nav-btn.active{color:#a3ff10}
+#app[data-view]:not([data-view="hall"])>:is(.hall-heading,.hall-planner,.zone-tabs-wrap,.legend-bar,.hall-area,#gizmo-filter){display:none!important}
+#app[data-view="my"]{--view-width:560px}
+#session-screen[hidden],#app>.guest-my-overview[hidden],#app #booking-wait[hidden],#hall-area>.floor-shell[hidden],
+#private-profile[hidden],#guest-profile-entry[hidden],#hall-planner [hidden],#guest-seat-list[hidden],.guest-history[hidden],
+#wait-contact[hidden],#gizmo-summary[hidden],#club-health[hidden]{display:none!important}
+#app #booking-wait:not([hidden]),#app #session-screen:not([hidden]){width:min(100%,560px);align-self:center}
+#app .session-hero .session-room{margin-top:5px;color:#c2cbb8;font:650 13px/1.3 Onest,system-ui,sans-serif}
+#session-screen #btn-input-lock-own-pc[hidden]{display:none!important}
+#session-screen .session-actions:has(#btn-input-lock-own-pc[hidden]){grid-template-columns:1fr}
+#app .session-time{font-variant-numeric:tabular-nums}
+#app .session-time-box .session-time{font-family:Onest,system-ui,sans-serif;font-size:clamp(23px,6.8vw,33px)!important;font-weight:800}
+#app .session-balance{font-family:Onest,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+#app[data-view="tariffs"]>.bottom-nav,#app[data-view="profile"]>.bottom-nav,#app[data-view="food"]>.bottom-nav{margin-top:auto}
+#app.guest-public .app-header .balance-chip,#app.guest-public~.overlay .ov-balance{display:none!important}
+#app .guest-my-overview{flex:1;overflow:auto;width:min(100%,560px);align-self:center;padding:24px 16px}
+.guest-my-overview h1{font-size:clamp(19px,6vw,27px);margin-bottom:8px}
+.guest-my-overview p,.guest-panel p,.guest-book-summary p,.guest-pc-help p,.guest-copy{font:500 14px/1.42 Onest,system-ui,sans-serif;color:#c9cebf;margin:5px 0}
+.guest-my-overview .btn-main{width:auto;min-width:150px;margin-top:18px}
+.guest-secondary,.guest-switch button{cursor:pointer;min-height:44px;box-sizing:border-box;border:1px solid #495043;border-radius:10px;background:#151813;color:#f0f3eb;padding:7px 12px;font:700 13px/1.2 Onest,system-ui,sans-serif;text-decoration:none}
+.guest-secondary:disabled{opacity:.55;cursor:default}
+.guest-secondary:focus-visible,.guest-switch button:focus-visible,.guest-time select:focus-visible,.guest-seat-row:focus-visible,.nav-btn:focus-visible{outline:2px solid #c8ff6d;outline-offset:-3px}
+.guest-secondary[aria-pressed=true],.guest-switch button[aria-pressed=true]{background:#a3ff10;color:#101805;border-color:#a3ff10}
+#app .guest-return{flex:none;padding:0 12px;font-size:22px}
+#ov-tariffs .guest-return+div{margin-right:auto;margin-left:12px}
+.guest-panel{border:1px solid #383e31;border-radius:14px;padding:12px;background:#141612;margin:12px 0}
+.guest-panel h2{font-size:15px;margin-bottom:8px}
+.guest-panel .guest-links{display:flex;flex-wrap:wrap;gap:7px}
+.guest-history{font:600 14px/1.4 Onest,system-ui,sans-serif}
+.guest-history summary{cursor:pointer;min-height:35px}
+.guest-history ul{margin-inline-start:20px}
+.guest-history li{margin-top:6px;color:#cbd1c4}
+.hall-planner{flex:none;align-self:center;width:min(100%,760px);padding:0 14px 5px}
+.guest-planner-row{display:flex;gap:6px;align-items:center}
+.guest-switch{display:grid;grid-template-columns:1fr 1fr;gap:2px;padding:2px;border-radius:12px;background:#121510;flex:1}
+.guest-switch button{border-color:transparent;padding-inline:5px}
+.guest-planner-row>.guest-secondary{padding-inline:8px;white-space:nowrap}
+.guest-planner-note{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:4px}
+#guest-hall-status{font:600 12px/1.25 Onest,system-ui,sans-serif;color:#c9cebf;margin:0}
+#guest-free{min-height:40px;padding-inline:8px}
+.guest-time{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px;padding:6px 0}
+.guest-time label{min-width:0;font:700 12px/1.1 Onest,system-ui,sans-serif;color:#d9dfd3}
+.guest-time select{width:100%;margin-top:4px;min-height:44px;padding:5px;border:1px solid #495043;border-radius:8px;background:#151813;color:#f0f3eb;font:600 15px/1.2 Onest,system-ui,sans-serif;color-scheme:dark;font-variant-numeric:tabular-nums}
+.guest-alternatives{display:flex;gap:5px;align-items:center;max-width:100%;overflow:auto}
+.guest-alternatives>span{white-space:nowrap}
+.guest-alternatives>button{flex:none}
+#guest-seat-list{overflow:auto;min-height:0;flex:1;padding:2px}
+#guest-seat-list ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:7px;padding:0;list-style:none}
+#guest-seat-list>.btn-main{margin:0 0 8px;white-space:normal}
+#guest-seat-list>.guest-secondary{margin-top:8px}
+.guest-seat-row{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;min-height:48px;color:#f0f3eb;background:#151813;border:1px solid #42493c;border-radius:8px;padding:6px 8px;text-align:left;cursor:pointer;font:650 14px/1.15 Onest,system-ui,sans-serif}
+.guest-seat-row>span:first-child{min-width:65px}
+.guest-seat-row small{display:block;color:#b9c3ae;font-size:11px}
+.guest-seat-row[data-state="free"] .guest-seat-status{color:#b7ec87}
+.guest-seat-row[data-state="reserved"] .guest-seat-status,.wait-card [data-state="review"]{color:#f3d171}
+.guest-seat-status{font-size:12px}
+.guest-seat-action{font-size:11px;color:#111;background:#a3ff10;border-radius:6px;padding:6px}
+.guest-seat-row[aria-disabled=true]{cursor:default}
+#app #booking-wait #wait-hall{text-align:center}
+#booking-wait:is([data-state="review"],[data-state="starting"],[data-state="start_queued"],[data-state="cancel_queued"],[data-state="cancelling"]) #wait-status{color:#f3d171}
+.guest-book-summary{font:700 15px/1.35 Onest,system-ui,sans-serif;padding:10px;background:#191e15;border:1px solid #424e36;border-radius:9px;font-variant-numeric:tabular-nums}
+.guest-pc-help p{margin-bottom:14px}
+#club-health{display:flex;align-self:center;width:min(calc(100% - 28px),732px);flex:none;gap:8px;align-items:center;justify-content:space-between;margin:3px 14px 7px;padding:7px 8px;border:1px solid #665a39;border-radius:9px;background:#201c13;font:600 12px/1.2 Onest,system-ui,sans-serif;color:#f7ecd5}
+#club-health p{margin:3px 0 0}
+#club-health strong{color:#f3d171}
+#club-health .da-actions{display:flex;gap:4px}
+#club-health .guest-secondary{font-size:12px;padding-inline:6px}
+#app[data-view="tariffs"] #club-health,#app[data-view="profile"] #club-health,#app[data-view="food"] #club-health{display:none}
+#ui-balance,.bal-val,.food-order-total,.food-price{font-family:Onest,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+#club-booking .bk-slots button b{font-family:Onest,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+@media(max-height:680px){
+ #app .hall-heading{padding-top:4px;padding-bottom:5px}
+ #app .legend-bar{display:none}
+ #app .hall-planner{padding-bottom:4px}
+}
+@media(max-width:350px){
+ #app .zone-tabs{gap:5px}
+ #app .zone-tabs button{padding-inline:8px}
+ #app .bottom-nav .nav-btn{font-size:10px}
+ #club-health .guest-secondary{font-size:11px}
+}
+@media(max-height:500px){
+ .guest-planner-row .guest-secondary,.guest-switch button,.guest-time select{min-height:38px}
+ #guest-free{min-height:34px}
+}
+@media(prefers-reduced-motion:reduce){.guest-flow,.guest-flow *{animation:none!important;scroll-behavior:auto!important}}
+#ov-profile #balance-note{display:block;margin:10px 0;color:#c9cebf;font:550 13px/1.35 Onest,system-ui,sans-serif}

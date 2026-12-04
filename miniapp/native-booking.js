@@ -24,18 +24,11 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
    <fieldset id="gizmo-until" disabled hidden><legend>До</legend><div class="bk-slots" id="gizmo-end" role="group" aria-label="Конец брони"></div></fieldset>
   </div>
   <p id="gizmo-conflict" role="status"></p>
+  <div id="gizmo-summary" class="guest-book-summary" hidden><strong id="gizmo-summary-time"></strong><p>Оплата в клубе. Бронь не покупает игровое время.</p><p>Если опаздываешь, позвони в клуб. Отменить можно в «Моя бронь».</p></div>
   <button type="button" id="gizmo-shorten" class="club-cancel" hidden></button>
   <button type="button" id="gizmo-other" class="club-cancel" hidden>Другой ПК</button>
   <button type="button" id="gizmo-submit" class="btn-main"></button>`;
  $('club-mine').before(container);
-
- const filter = document.createElement('button');
- filter.type = 'button';
- filter.id = 'gizmo-filter';
- filter.hidden = true;
- filter.setAttribute('aria-label','Сбросить фильтр времени');
- document.querySelector('.hall-heading').after(filter);
- filter.onclick = () => {selected=null;paint();renderHall()};
 
  let backend = 'desk', seat = null, start = 0, end = 0, selected = null;
  let sample = null, pending = null, request = null, instantRequest = null;
@@ -57,12 +50,11 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
   return 'free';
  }
 
- const canEnter = () => backend==='gizmo' && !!seat && fresh() && sample.instantLogin &&
+ const writesAllowed=()=>!window.deskAvailability?.blocked&&!window.clubBookingReadOnly?.();
+ const canEnter = () => backend==='gizmo' && !!seat && fresh() && sample.instantLogin && writesAllowed() &&
   availability(seat, today(), today()+60*minute)==='free';
 
  function paint() {
-  filter.hidden = !selected || !valid(...selected) || backend!=='gizmo';
-  filter.textContent = filter.hidden ? '' : clock.format(selected[0])+'–'+clock.format(selected[1])+'  ×';
   if (container.hidden) return;
   paintSlots();
   const occupied = playing(seat);
@@ -88,7 +80,9 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
   const submit = $('gizmo-submit');
   $('gizmo-times').hidden = fresh() && occupied;
   submit.hidden = fresh() && occupied;
-  submit.disabled = isBusy() || backend!=='gizmo' || (!fresh() ? !!pending : !valid(start,end) || !!seat && status!=='free');
+  submit.disabled = isBusy() || backend!=='gizmo' || !writesAllowed() || (!fresh() ? !!pending : !valid(start,end) || !!seat && status!=='free');
+  $('gizmo-summary').hidden=!valid(start,end);
+  if(valid(start,end))$('gizmo-summary-time').textContent=display(start)+' → '+display(end)+' МСК';
   submit.textContent = !fresh() ? 'Повторить' : valid(start,end) ? 'Забронировать · '+clock.format(start)+'–'+clock.format(end) : 'Забронировать';
   for (const id of ['gizmo-from','gizmo-shorten','gizmo-other','gizmo-expand']) $(id).disabled = isBusy();
   $('gizmo-until').disabled = isBusy() || !start;
@@ -131,42 +125,41 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
   options($('gizmo-end'),start ? start+slot : 0,start+360*minute,'Сначала выберите начало');
  }
 
+ function readCalendar(data,sent){
+  const received = performance.now(), server = ms(data?.server_time);
+  if (backend === 'desk' || !data?.ready || !Number.isFinite(server)||!Number.isFinite(data.valid_for_ms)||
+      !Array.isArray(data.hosts)||!Array.isArray(data.reservations)) {sample = null;return;}
+  const intervals = new Map(),seen = new Set();
+  for (const r of data.reservations) {
+   const key = JSON.stringify([r.host_id,ms(r.starts_at),ms(r.ends_at)]);
+   if (seen.has(key)) continue;
+   seen.add(key);
+   if (!intervals.has(r.host_id)) intervals.set(r.host_id,[]);
+   intervals.get(r.host_id).push(r);
+  }
+  for (const rows of intervals.values()) rows.sort((a,b)=>ms(a.starts_at)-ms(b.starts_at));
+  sample = {server:server + received - sent, received, expires:sent + Math.min(30000,data.valid_for_ms),
+   intervals, hosts:new Map(data.hosts.map(h=>[h.host_id,h])),
+   instantLogin:data.instant_login===true, cancelStarted:data.cancel_started===true,
+   selfCancelStarted:data.self_cancel_started===true,
+   remoteStartHosts:new Set(Array.isArray(data.remote_start_hosts)?data.remote_start_hosts:[])};
+ }
+ function repaintCalendar(){
+  if (backend==='gizmo' && !container.hidden) setOptions();
+  paint();renderHall();document.dispatchEvent(new Event('club:calendar'));
+ }
  async function updateSchedule() {
-  if (backend === 'desk' || !profile || pending) return pending;
-  const sent = performance.now();
-  pending = call('native_schedule').then(data=>{
-   const received = performance.now(), server = ms(data.server_time);
-   if (backend === 'desk' || !data.ready || !Number.isFinite(server) || !Number.isFinite(data.valid_for_ms)) {
-    sample = null;return;
-   }
-   const intervals = new Map();
-   const seen = new Set();
-   for (const r of data.reservations) {
-    const key = JSON.stringify([r.host_id,ms(r.starts_at),ms(r.ends_at)]);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    if (!intervals.has(r.host_id)) intervals.set(r.host_id,[]);
-    intervals.get(r.host_id).push(r);
-   }
-   for (const rows of intervals.values()) rows.sort((a,b)=>ms(a.starts_at)-ms(b.starts_at));
-   sample = {server:server + received - sent, received, expires:sent + Math.min(30000,data.valid_for_ms),
-    intervals, hosts:new Map(data.hosts.map(h=>[h.host_id,h])),
-    instantLogin:data.instant_login===true, cancelStarted:data.cancel_started===true,
-    selfCancelStarted:data.self_cancel_started===true,
-    remoteStartHosts:new Set(Array.isArray(data.remote_start_hosts)?data.remote_start_hosts:[])};
-  }).catch(()=>{sample=null}).finally(()=>{
-   pending=null;
-   if (backend==='gizmo' && !container.hidden) setOptions();
-   paint();
-   renderHall();
-   document.dispatchEvent(new Event('club:calendar'));
+  if (backend === 'desk' || pending) return pending;
+  if(window.guestSnapshotReady&&profile&&!isBusy())return window.getClubState();
+  const sent=performance.now();
+  pending = call('native_schedule').then(data=>readCalendar(data,sent)).catch(()=>{sample=null}).finally(()=>{
+   pending=null;repaintCalendar();
   });
-  paint();
-  return pending;
+  paint();return pending;
  }
 
  function startPicking(id) {
-  if (!id) return;
+  if (!id||!writesAllowed()) return;
   if (!profile || !tg?.initData) {toast('Сначала войди в аккаунт','err');return}
   if (isBusy()) return;
   seat = id;
@@ -216,9 +209,8 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
  const showMap = () => {
   selected = [start,end];
   sheet.close();
-  paint();
-  renderHall();
-  switchZone('all');
+  window.guestHall?.applyAlternative(start,end);
+  paint();renderHall();
  };
  $('gizmo-other').onclick = showMap;
  $('gizmo-instant').onclick = async () => {
@@ -238,7 +230,7 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
   } finally {setBusy(false);paint()}
  };
  $('gizmo-submit').onclick = async () => {
-  if (isBusy() || backend!=='gizmo') return;
+  if (isBusy() || backend!=='gizmo'||!writesAllowed()) return;
   if (!fresh()) {await updateSchedule();return}
   if (!valid(start,end)) {setOptions();paint();return}
   if (availability(seat,start,end)!=='free') {paint();return}
@@ -295,6 +287,23 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
    showMap();
    updateSchedule();
   },
+  get calendarReady(){return backend==='gizmo'&&!!fresh()},
+  get selection(){return selected&&valid(...selected)?[...selected]:null},
+  setSelection(from,to){
+   selected=valid(from,to)?[from,to]:null;
+   paint();renderHall();
+  },
+  intervalsFor(id,from,to){return backend==='gizmo'&&valid(from,to)?availability(id,from,to):'unknown'},
+  canEnterNow(id){return backend==='gizmo'&&fresh()&&sample.instantLogin&&availability(id,today(),today()+60*minute)==='free'},
+  now(){return today()},
+  slots(){
+   const now=today(),out=[];
+   for(let t=slotCeil(now+2*minute);t<=now+day;t+=slot)out.push([t,display(t)]);
+   return out;
+  },
+  openingTimeLabel:display,
+  canQueueCancel(){return !!(fresh()&&sample.selfCancelStarted)},
+  acceptSchedule(data,sent){readCalendar(data,sent);repaintCalendar()},
   open: startPicking, hide:()=>{container.hidden=true},
   poll() {paint();if (backend!=='desk') return updateSchedule()},
   status(id, live) {

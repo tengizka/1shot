@@ -30,21 +30,12 @@
  const regPhone=$('r-phone');
  regPhone.addEventListener('input',()=>maskPhone(regPhone));
  regPhone.addEventListener('focus',()=>{if(!regPhone.value)regPhone.value='+7 '});
- /* Login takes a phone or a nickname: digits get the mask, the first letter switches back to the raw text. */
- const loginId=$('l-user');let code='';
- loginId.addEventListener('input',e=>{
-  const v=loginId.value;
-  if(!v.trim()){code='';return}
-  /* Deleting down to the bare "+7" empties the field, so a nickname can be typed again. */
-  if(String(e.inputType||'').startsWith('delete')&&!/[^\d+\s()-]/.test(v)&&!national(v)){loginId.value='';code='';return}
-  if(/[^\d+\s()-]/.test(v)){
-   const m=v.match(/^\+7 ([\d -]*)(.*)$/);
-   if(m)loginId.value=code+m[1].replace(/\D/g,'')+m[2];
-   code='';return;
-  }
-  const d=v.replace(/\D/g,'');
-  if(!v.startsWith('+7')&&/^[78]/.test(d)&&national(v).length<d.length)code=d[0];
-  maskPhone(loginId);
+ /* Never mangle nicknames that begin with digits or include a hyphen.
+    Phone formatting begins only once an explicit country prefix or full number is entered. */
+ const loginId=$('l-user');
+ loginId.addEventListener('blur',()=>{
+  const value=loginId.value.trim(), digits=value.replace(/\D/g,'');
+  if(/^[+\d ()-]+$/.test(value)&&(digits.length===10||digits.length===11&&/^[78]/.test(digits)))maskPhone(loginId);
  });
  /* "Done" on the keyboard only hides it; the guest presses «Дальше» themselves. */
  document.querySelectorAll('.wizard input').forEach(i=>i.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();i.blur()}}));
@@ -72,6 +63,7 @@
   animateIn(forms[tab],1);render(1);
  }
  window.switchAuthTab=(tab)=>openForm(tab==='register'?'register':'login');
+ window.resetGuestAuth=()=>{showChoice();if($('auth-offline'))$('auth-offline').hidden=true};
 
  function fail(step,message){
   step.classList.remove('shake');void step.offsetWidth;step.classList.add('shake');

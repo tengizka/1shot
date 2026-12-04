@@ -24,7 +24,8 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   await page.goto('https://club.test/');await page.waitForSelector('#splash',{state:'hidden'});
   if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/app-start.png'});
   assert.ok(await page.evaluate(()=>window.ONESHOT_APP),'app mode outside Telegram');
-  await page.getByRole('button',{name:'Войти',exact:true}).click();
+  await page.locator('#nav-profile').click();
+  await page.locator('#guest-profile-entry').getByRole('button',{name:'Войти',exact:true}).click();
   await page.locator('#l-user').fill('guest');await page.locator('#btn-login').click();
   await page.waitForTimeout(500);await page.locator('#l-pass').fill('secret1');await page.locator('#btn-login').click();
   await page.waitForSelector('#app.active',{timeout:20000});

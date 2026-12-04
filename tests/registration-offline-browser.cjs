@@ -14,7 +14,8 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
    if(url.pathname.endsWith('/hosts'))return route.fulfill({contentType:'application/json',body:'{"hosts":[]}'});return route.abort();
   });
   await page.goto('https://club.test/');await page.waitForSelector('#splash',{state:'hidden'});
-  await page.getByRole('button',{name:'Нет аккаунта?',exact:true}).click();
+  await page.locator('#nav-profile').click();
+  await page.locator('#guest-profile-entry').getByRole('button',{name:'Первый визит',exact:true}).click();
   await page.waitForSelector('#auth-offline:not([hidden])');
   assert.equal(await page.locator('#offline-word b').innerText(),'HEADSHOT','promo word from the bot link');
   assert.equal(await page.locator('#form-register.active').count(),0,'online form never opens');

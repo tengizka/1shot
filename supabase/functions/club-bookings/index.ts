@@ -17,14 +17,14 @@ Deno.serve(async req=>{
  try{
   const b=await req.json();const client=db();
   let settings;
-  if(b.action==='capabilities'||b.action==='state'){
+  if(['capabilities','state','guest_snapshot'].includes(b.action)){
    const {data,error}=await client.from('club_settings').select('*').eq('id',true).single();
    if(error)throw error;
    settings=data;
   }
   const maintenance=settings?settings.app_maintenance===true:await maintenanceEnabled(client);
   if(maintenanceBlocks(maintenance,b.initData)){
-   if(b.action==='capabilities'||b.action==='state'){
+   if(['capabilities','state','guest_snapshot'].includes(b.action)){
     return json({maintenance:true,desk:{online:false,valid_for_ms:0},enabled:false,hosts:[],bookings:[]});
    }
    return json(maintenanceError,503);
@@ -40,38 +40,16 @@ Deno.serve(async req=>{
     let user:number;try{user=await who(b,client)}catch{return json({error:'Откройте приложение заново через Telegram'},403)}
     const {data:r,error:e}=await client.rpc('club_password_status',{p_user:user});if(e)throw e;password_grant=r;
    }
-   return json({maintenance:false,password_grant,registration,registration_approval:1,enabled:!!data.enabled||data.booking_backend!=='desk'&&!!data.booking_backend,booking_backend:data.booking_backend||'desk',timezone:'Europe/Moscow',protocol:data.flow_version||1,poll_bundle:1,desk:await deskStatus(client)});
+   return json({maintenance:false,password_grant,registration,registration_approval:1,enabled:!!data.enabled||data.booking_backend!=='desk'&&!!data.booking_backend,booking_backend:data.booking_backend||'desk',timezone:'Europe/Moscow',protocol:data.flow_version||1,poll_bundle:1,guest_snapshot:1,desk:await deskStatus(client)});
   }
-  let user:number;try{user=await who(b,client);}catch{return json({error:'Откройте приложение заново через Telegram'},403);}
   if(b.action==='native_schedule'){
    const {data,error}=await client.rpc('club_native_public_schedule');if(error)throw error;
    return json(data);
   }
+  let user:number;try{user=await who(b,client);}catch{return json({error:'Откройте приложение заново через Telegram'},403);}
   if(b.action==='native_list'){
-   const {data:me,error:profileError}=await client.from('profiles').select('gizmo_user_id').eq('telegram_id',user).maybeSingle();
-   if(profileError)throw profileError;
-   if(!me?.gizmo_user_id)return json({bookings:[]});
-   const {data,error}=await client.from('club_native_bookings')
-    .select('id,host_id,starts_at,ends_at,status,message,created_at,changed_at,remote_phase,cancel_when_created')
-    .eq('telegram_id',user).eq('gizmo_user_id',me.gizmo_user_id).order('created_at',{ascending:false}).limit(20);
-   if(error)throw error;
-   const now=Date.now();
-   const rows=(data||[]).map(({remote_phase,cancel_when_created,...row}:{remote_phase:string|null;cancel_when_created:boolean;status:string;starts_at:string;created_at:string;changed_at:string})=>{
-    if(row.status==='review'&&remote_phase){
-     if(remote_phase==='queued')return {...row,status:'start_queued'};
-     if(['login_sent','remove_sent'].includes(remote_phase))return {...row,status:'starting'};
-    }
-    if(row.status==='completed'&&remote_phase==='done')return {...row,status:'attended'};
-    if(row.status==='creating'&&cancel_when_created&&Date.parse(row.changed_at)>now-90000)return {...row,status:'cancel_queued'};
-    if(row.status==='queued'&&(Date.parse(row.created_at)<=now-120000||Date.parse(row.starts_at)<=now)){
-     return {...row,status:'failed',message:'Время обработки заявки истекло'};
-    }
-    if(['creating','cancelling'].includes(row.status)&&Date.parse(row.changed_at)<=now-90000){
-     return {...row,status:'review',message:'Проверьте бронь у администратора клуба'};
-    }
-    return row;
-   });
-   return json({bookings:rows});
+   const {data,error}=await client.rpc('club_guest_native_list',{p_user:user});if(error)throw error;
+   return json({bookings:data});
   }
   if(b.action==='native_create'||b.action==='native_cancel'||b.action==='native_start'){
    if(typeof b.id!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(b.id))return json({error:'Некорректная заявка'},400);
@@ -93,8 +71,8 @@ Deno.serve(async req=>{
    if(error)throw error;
    return json(data,202);
   }
-  if(b.action==='state'){
-   const {data,error}=await client.rpc('club_client_state',{p_user:user});if(error)throw error;
+  if(b.action==='state'||b.action==='guest_snapshot'){
+   const {data,error}=await client.rpc(b.action==='guest_snapshot'?'club_guest_snapshot':'club_client_state',{p_user:user});if(error)throw error;
    const telegram=JSON.parse(new URLSearchParams(b.initData).get('user')||'{}');
    return json({...data,maintenance:false,booking_backend:settings.booking_backend||'desk',desk:await deskStatus(client),telegram:{first_name:telegram.first_name,last_name:telegram.last_name,photo_url:typeof telegram.photo_url==='string'&&telegram.photo_url.startsWith('https://')?telegram.photo_url:null}});
   }
@@ -154,6 +132,7 @@ Deno.serve(async req=>{
    return json({account,commands,password_request:passwordRequests?.[0]||null,telegram:{first_name:telegram.first_name,last_name:telegram.last_name,photo_url:typeof telegram.photo_url==='string'&&telegram.photo_url.startsWith('https://')?telegram.photo_url:null}});
   }
   if(b.action==='command'){
+   if(b.kind==='lock')return json({error:'Односторонняя блокировка больше недоступна'},409);
    if(!SELLING&&b.kind==='topup')return json({error:'Онлайн-пополнение скоро заработает'},409);
    const {data,error}=await client.rpc('club_command',{p_user:user,p_kind:b.kind,p_payload:b.payload||{},p_request:b.request_id});if(error)throw error;
    return json({id:data});

@@ -22,6 +22,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict');
    if(url.pathname.endsWith('/club-bookings')){
     if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}});
     const action=route.request().postDataJSON().action;
+    if(action==='list')return route.fulfill({json:{bookings:[]}});
     if(action==='account'&&sessionVisible)return route.fulfill({contentType:'application/json',body:JSON.stringify({account:{updated_at:new Date().toISOString(),data:{username:'Test',session:{host_id:'11',key:'test-session'}}},commands:[]})});
     return route.fulfill({status:action==='capabilities'?200:503,contentType:'application/json',body:action==='capabilities'?'{"enabled":true,"protocol":2,"desk":{"online":true,"valid_for_ms":30000}}':'{"error":"test offline"}'});
    }
