@@ -132,11 +132,11 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
  }
 
  async function updateSchedule() {
-  if (backend !== 'gizmo' || !profile || pending) return pending;
+  if (backend === 'desk' || !profile || pending) return pending;
   const sent = performance.now();
   pending = call('native_schedule').then(data=>{
    const received = performance.now(), server = ms(data.server_time);
-   if (backend !== 'gizmo' || !data.ready || !Number.isFinite(server) || !Number.isFinite(data.valid_for_ms)) {
+   if (backend === 'desk' || !data.ready || !Number.isFinite(server) || !Number.isFinite(data.valid_for_ms)) {
     sample = null;return;
    }
    const intervals = new Map();
@@ -258,7 +258,7 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
  };
  sheet.addEventListener('close',()=>{container.hidden=true});
  document.addEventListener('visibilitychange',()=>{
-  if (!document.hidden && backend==='gizmo') {sample=null;paint();updateSchedule()}
+  if (!document.hidden && backend!=='desk') {sample=null;paint();updateSchedule()}
  });
 
  return {
@@ -271,6 +271,16 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
   get enabled() {return backend!=='desk'},
   get filtered() {return !!selected && valid(...selected)},
   isPlaying(id) {return playing(id)},
+  earlyStartStatus(id, startsAt) {
+   if (!fresh()) return 'unknown';
+   const now = today(), from = ms(startsAt);
+   if (!Number.isFinite(from)) return 'unknown';
+   if (playing(id)) return 'busy';
+   if (sample.hosts.get(id)?.status !== 'free') return 'unavailable';
+   // An earlier handoff or a pending reservation also blocks the lead-in to this booking.
+   if (now < from && intervals(id).some(r => matches(r, now, from))) return 'reserved';
+   return 'free';
+  },
   canCancelStarted(id) {return !!(fresh() && sample.cancelStarted && ['free','unavailable'].includes(sample.hosts.get(id)?.status) && !playing(id))},
   canFindAnother(from,to) {return backend==='gizmo' && valid(slotCeil(ms(from)),slotFloor(ms(to)))},
   findAnother(from,to) {
@@ -279,7 +289,7 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
    updateSchedule();
   },
   open: startPicking, hide:()=>{container.hidden=true},
-  poll() {paint();if (backend==='gizmo') return updateSchedule()},
+  poll() {paint();if (backend!=='desk') return updateSchedule()},
   status(id, live) {
    if (selected && valid(...selected)) return availability(id,...selected);
    if (backend==='gizmo' && fresh()) return availability(id,today(),today()+1);

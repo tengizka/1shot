@@ -293,7 +293,11 @@ window.clubV2=false;
  function lockedByBooking(){syncWaitOwner();return !!knownBooking&&isWaiting(knownBooking)}
  function canWaitStart(b){
   if(!waitVerified||b.host_id==='1')return false;
-  if(b.native)return b.status==='confirmed'&&Date.parse(b.starts_at)<=Date.now()&&Date.parse(b.ends_at)>Date.now();
+  if(b.native){
+   const now=Date.now(),from=Date.parse(b.starts_at);
+   return b.status==='confirmed'&&Number.isFinite(from)&&Date.parse(b.ends_at)>now&&
+    (from<=now||native.earlyStartStatus(b.host_id,b.starts_at)==='free');
+  }
   return b.status==='holding'&&!b.for_friend&&b.protocol>=2&&['free','reserved'].includes(liveHostStatus(hostsData[b.host_id]));
  }
  function canWaitCancel(b){
@@ -322,9 +326,14 @@ window.clubV2=false;
   set('wait-status',cancelling?'Ждём подтверждения отмены от клуба.':
    !waitVerified?'Проверяем бронь. Если нет связи, попробуй чуть позже.':
    b.native?nativeStatuses[b.status]||'Бронь в клубе':statusNames[b.status]||'Бронь в клубе');
+  const early=b.native&&b.status==='confirmed'&&!started;
+  const earlyStatus=early&&waitVerified?native.earlyStartStatus(b.host_id,b.starts_at):null;
   set('wait-hint',cancelling?'Карта вернётся, когда клуб подтвердит отмену.':
    ['review','attention'].includes(b.status)?'Обратись к администратору клуба.':
-   b.native&&b.status==='confirmed'&&!started?'Запуск станет доступен с '+fmt(b.starts_at)+' МСК.':
+   earlyStatus==='free'?'Пришёл раньше? Попробуй войти на ПК сейчас. Время брони не изменится.':
+   ['busy','reserved'].includes(earlyStatus)?'ПК пока занят. Бронь остаётся на '+fmt(b.starts_at)+' МСК.':
+   earlyStatus==='unavailable'?'ПК пока недоступен. Если ты уже в клубе, подойди к администратору.':
+   earlyStatus==='unknown'?'Не видим свежий статус ПК. Бронь на месте.':
    b.native&&b.status==='confirmed'&&started&&!canWaitCancel(b)?'Для отмены после начала брони обратись к администратору.':
    !b.native&&b.status==='holding'&&!(b.protocol>=2)?'Введи код из клуба в разделе «Мои брони».':'Чтобы снова увидеть карту, отмени бронь.');
   $('wait-start').disabled=waitBusy||!canWaitStart(b);
@@ -334,7 +343,8 @@ window.clubV2=false;
   const b=knownBooking;
   if(waitBusy||!b||(kind==='start'?!canWaitStart(b):!canWaitCancel(b)))return;
   if(kind==='start'&&b.native){
-   waitHelp.querySelector('.bkw-note').textContent='Подойди к '+hostName(b.host_id)+' и войди в свой аккаунт в Gizmo на компьютере. Если экран заблокирован, попроси администратора помочь.';
+   const early=Date.parse(b.starts_at)>Date.now();
+   waitHelp.querySelector('.bkw-note').textContent='Подойди к '+hostName(b.host_id)+' и войди в свой аккаунт в Gizmo на компьютере. '+(early?'Если Gizmo пока не пускает, попроси администратора помочь. Твоя бронь по-прежнему с '+fmt(b.starts_at)+' МСК.':'Если экран заблокирован, попроси администратора помочь.');
    if(!waitHelp.open)waitHelp.showModal();return;
   }
   const cancel=kind==='cancel';
