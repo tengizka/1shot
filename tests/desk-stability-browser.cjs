@@ -15,6 +15,23 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   await page.route('**/*',r=>{const u=new URL(r.request().url()),file='desktop/'+(u.pathname==='/'?'index.html':u.pathname.slice(1));if(u.host==='desk.test'&&fs.existsSync(file))return r.fulfill({contentType:file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.woff2')?'font/woff2':'text/html',body:fs.readFileSync(file)});return r.abort()});
   await page.goto('https://desk.test');await page.waitForSelector('#desk-splash',{state:'detached'});
   
+  const freeTile=page.locator('#desk-map [data-host-id="11"]');
+  const busyTile=page.locator('#desk-map [data-host-id="12"]');
+  assert.match(await freeTile.getAttribute('aria-label'),/Свободен/);
+  assert.equal(await freeTile.locator('.pc-state').isVisible(),false,'free tiles only show the centered PC number');
+  await page.setViewportSize({width:980,height:540});
+  for(const [status,availability,visible,full] of [
+   ['busy','playing','Игра',/Занят/],['reserved','held','Блок',/Поставлен блок/],
+   ['busy','restarting','Рест.',/Перезагрузка/],['broken','unavailable','Рем.',/Ремонт/],
+   ['unknown',null,'Офл.',/Нет связи/],['connecting',null,'Вход',/Подключение/]]) {
+   await page.evaluate(async ([status,availability])=>{state.hosts[1].status=status;state.hosts[1].availability_state=availability;await refresh()},[status,availability]);
+   const mark=busyTile.locator('.pc-state');
+   assert.equal(await mark.innerText(),visible);
+   assert.match(await busyTile.getAttribute('aria-label'),full);
+   assert.equal(await mark.evaluate(e=>e.scrollWidth<=e.clientWidth),true,'status fits without clipping');
+  }
+  await page.evaluate(async()=>{state.hosts[1].status='busy';state.hosts[1].availability_state='playing';await refresh()});
+  await page.setViewportSize({width:1200,height:900});
   const first=page.locator('[data-booking-id="a"]');await first.locator('summary').click();await page.waitForFunction(()=>document.querySelector('[data-booking-id="a"] details').dataset.loaded==='1');
   await page.evaluate(()=>{
    window.originalCard=document.querySelector('[data-booking-id="a"]');window.originalDetail=originalCard.querySelector('details');window.originalHost=document.querySelector('[data-host-id="11"]');

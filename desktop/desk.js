@@ -238,7 +238,7 @@ function buildPlan(container,{picker=false,onPick,onMenu}={}){
  for(const [id,[x,y]] of Object.entries(PLAN_SEATS)){
   const btn=document.createElement('button');btn.type='button';btn.className='desk-pc unknown';btn.style.left=x+'px';btn.style.top=y+'px';btn.dataset.room=planRoom(id);
   if(picker){btn.textContent=id}
-  else{btn.dataset.hostId=id;const number=document.createElement('b');number.textContent=id;const state=document.createElement('span');state.className='pc-state';const phone=document.createElement('i');phone.className='miniapp-booking';phone.hidden=true;phone.setAttribute('aria-hidden','true');const queueMark=document.createElement('i');queueMark.className='queue-mark';queueMark.hidden=true;queueMark.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/></svg>';const lock=document.createElement('i');lock.className='booking-lock';lock.hidden=true;lock.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';btn.append(number,state,phone,lock,queueMark)}
+  else{btn.dataset.hostId=id;const number=document.createElement('b');number.textContent=id;const state=document.createElement('span');state.className='pc-state';state.setAttribute('aria-hidden','true');const phone=document.createElement('i');phone.className='miniapp-booking';phone.hidden=true;phone.setAttribute('aria-hidden','true');const queueMark=document.createElement('i');queueMark.className='queue-mark';queueMark.hidden=true;queueMark.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/></svg>';const lock=document.createElement('i');lock.className='booking-lock';lock.hidden=true;lock.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';btn.append(number,state,phone,lock,queueMark)}
   btn.onclick=e=>onPick?.(id,btn,e);btn.oncontextmenu=e=>{e.preventDefault();(onMenu||onPick)?.(id,btn,e)};layer.append(btn);buttons.set(id,btn);
  }
  if(!picker){const ps5=document.createElement('button');ps5.type='button';ps5.className='desk-ps5 unknown';ps5.dataset.hostId='1';ps5.innerHTML='<svg viewBox="0 0 32 24" aria-hidden="true"><path d="M10 5h12c3 0 4 3 5 6l2 7c1 4-3 5-5 2l-3-3H11l-3 3c-2 3-6 2-5-2l2-7c1-3 2-6 5-6Z"/><path d="M9 9v6m-3-3h6"/></svg><span><strong>TV-зона PS5</strong><small class="pc-state"></small></span><i class="miniapp-booking" hidden aria-hidden="true"></i><i class="booking-lock" hidden>'+'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>'+'</i>';ps5.onclick=e=>onPick?.('1',ps5,e);ps5.oncontextmenu=e=>{e.preventDefault();(onMenu||onPick)?.('1',ps5,e)};layer.append(ps5);buttons.set('1',ps5)}
@@ -248,7 +248,7 @@ function buildPlan(container,{picker=false,onPick,onMenu}={}){
  return buttons;
 }
 window.buildDeskPlan=buildPlan;
-const STATE_SHORT={free:'Свободен',busy:'Играют',reserved:'Блок',broken:'Ремонт',unknown:'Нет связи',connecting:'Вход'};
+const STATE_SHORT={free:'',busy:'Игра',reserved:'Блок',broken:'Рем.',unknown:'Офл.',connecting:'Вход'};
 function hall(s){
  const map=$('desk-map'),fresh=s.last_sync&&Date.now()/1000-s.last_sync<30;
  if(!map.children.length){buildPlan(map,{
@@ -300,7 +300,7 @@ function hall(s){
   btn.classList.toggle('selected',picked.has(id));
   if(btn.dataset.status===status&&btn.dataset.availability===(state||''))continue;
   btn.dataset.status=status;btn.dataset.availability=state||'';btn.classList.remove('free','busy','reserved','broken','unknown','connecting');btn.classList.add(status);
-  setDeskText(btn.querySelector('.pc-state'),state==='restarting'?'Рестарт':id==='1'?availability:STATE_SHORT[status]??'');
+  setDeskText(btn.querySelector('.pc-state'),id==='1'?availability:state==='restarting'?'Рест.':STATE_SHORT[status]??'');
  }
  setDeskText($('hall-summary'),fresh?`Свободно ${free} · занято ${busy} · бронь ${booked}`:'Нет свежих данных от Gizmo');
 }

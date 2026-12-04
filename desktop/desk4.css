@@ -354,7 +354,9 @@ button:where(:not(#desk-map *)):active:not(:disabled){transform:scale(.97)}
 #grid .compact-phone{margin:0;color:#aab3a0;font:550 11px var(--read)}
 #grid [data-phase=urgent]{border-color:#f1c764}
 #grid .btn-cancel:focus-visible,#grid .booking-guest:focus-visible{outline:2px solid #a3ff10;outline-offset:3px}
-#desk-map .pc-state{display:block;color:#f4f4ee;line-height:1;font-family:Onest,sans-serif;letter-spacing:0;text-transform:none;font-size:7px}
+#desk-map .pc-state{display:block;color:#f4f4ee;line-height:1.17;font-family:Onest,sans-serif;letter-spacing:0;text-transform:none;font-size:7px}
+#desk-map .desk-pc .pc-state{font-weight:750;white-space:nowrap;max-width:calc(100% - 4px);text-align:center}
+#desk-map .desk-pc .pc-state:empty{display:none}
 #desk-map .desk-pc.selected{outline:2px solid #a3ff10;outline-offset:2px}
 .desk-dialog{width:min(440px,calc(100vw - 28px));max-height:calc(100vh - 46px);overflow:auto;background:#181b15;color:#fafbf5;border:1px solid #565f4b;border-radius:12px;padding:18px;font:550 13px/1.45 var(--read)}
 .desk-dialog::backdrop{background:#000a}.desk-dialog h2{color:#fff;font-size:18px}.desk-dialog label{display:grid;gap:4px}
@@ -376,8 +378,8 @@ button:where(:not(#desk-map *)):active:not(:disabled){transform:scale(.97)}
 #reservation-hosts{display:grid;grid-template-columns:repeat(auto-fit,minmax(62px,1fr));max-height:34vh;gap:6px;overflow:auto}
 #reservation-hosts button[aria-pressed=true]{color:#a3ff10;border-color:#789d43}
 #reservation-status{margin:8px 0}
-#desk-map .desk-pc.free .pc-state{color:#121611}
 #desk-map .desk-pc.busy b,#desk-map .desk-pc.unknown b,#desk-map .desk-pc.broken b{color:#f4f4ee}
+#desk-map .desk-pc[data-availability=restarting] .pc-state{color:#ecd68c}
 #desk-map .desk-pc[data-availability=restarting]{background:#352c19;border-color:#deb768;color:#ecd68c}
 .shift-preview{padding:10px 12px}.shift-preview h3{margin:0 0 7px}.shift-list{padding-left:17px;margin:0;font:550 12px/1.5 var(--read);font-variant-numeric:tabular-nums}
 /* A short floating panel must scroll, not squash the form controls behind the slot grid. */
