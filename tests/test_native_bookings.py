@@ -144,7 +144,7 @@ class NativeBookingTests(unittest.TestCase):
 
     def test_desk_guest_name_is_cached_and_never_sent_with_schedule(self):
         self.records.append(self.row)
-        self.gizmo.user.return_value = {"firstName": "Анна", "lastName": "Иванова", "username": "anna"}
+        self.gizmo.user.return_value = {"firstName": "Анна", "lastName": "Иванова", "username": "anna", "mobilePhone": "+70000000077"}
         state = {"review_count": 0, "changed": []}
         self.worker.server = Mock(side_effect=lambda op, **kw: {
             "mode": {"enabled": True}, "sync": state, "claim": {},
@@ -154,6 +154,8 @@ class NativeBookingTests(unittest.TestCase):
         self.assertEqual(self.worker.calendar[0]["guest_name"], "Анна Иванова")
         self.worker.tick()
         self.worker.refresh_guest_name()
+        self.assertEqual(self.worker.calendar[0]["guest_username"], "anna")
+        self.assertEqual(self.worker.calendar[0]["guest_phone"], "+70000000077")
         self.gizmo.user.assert_called_once_with(88)
         payload = self.worker.server.call_args_list[-2].kwargs
         self.assertEqual(set(payload["reservations"][0]), {"gizmo_id", "host_id", "starts_at", "ends_at"})

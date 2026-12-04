@@ -50,12 +50,22 @@ async function copyDeskText(value,status){
  setDeskText(status,await deskCopy(value)?'Скопировано':'Не удалось скопировать. Выделите текст и нажмите Ctrl+C');
 }
 
+const density=$('compact-bookings');
+function setCompact(on){density.setAttribute('aria-pressed',String(on));$('grid').classList.toggle('is-compact',on)}
+try{setCompact(localStorage.getItem('desk.compactBookings')==='1')}catch{setCompact(false)}
+density.onclick=()=>{const on=density.getAttribute('aria-pressed')!=='true';setCompact(on);try{localStorage.setItem('desk.compactBookings',on?'1':'0')}catch{}};
+// Leave every existing action independent; only linked accounts navigate.
+function linkBookingGuest(card,button,getId){
+ const open=()=>{const userId=Number(getId());if(Number.isSafeInteger(userId)&&userId>0)window.openGuestProfile({userId})};
+ button.type='button';button.onclick=open;
+ card.addEventListener('click',e=>{if(!e.target.closest('button,details,summary,input,textarea,a')&&!window.getSelection()?.toString())open()});
+}
 /* Compact booking row: PC, guest, time and status on two lines; guest data folds out. */
 function makeBookingCard(){
  const card=document.createElement('article'),fields={};
  const el=(parent,key,tag,cl)=>{const node=document.createElement(tag);if(cl)node.className=cl;if(key)fields[key]=node;parent.append(node);return node};
  const top=el(card,null,'div','card-top');el(top,'host','h2');el(top,'tag','span','tag');el(top,'time','p','time');
- const mid=el(card,null,'div','card-mid');el(mid,'guest','p','guest');el(mid,'status','p','status-pill');
+ const mid=el(card,null,'div','card-mid');el(mid,'guest','button','guest booking-guest');linkBookingGuest(card,fields.guest,()=>card.booking.gizmo_user_id);el(mid,'status','p','status-pill');
  el(card,'codeLabel','small','code-label');setDeskText(fields.codeLabel,'Код старой брони');el(card,'code','strong','code');el(card,'message','p','dim');
  const details=el(card,'details','details','guest-details'),heading=document.createElement('summary');heading.textContent='Гость';details.append(heading);
  const info=document.createElement('div');info.className='guest-info';details.append(info);
@@ -92,7 +102,7 @@ function makeBookingCard(){
   card.booking=b;card.dataset.bookingId=b.id;const cl='card '+b.status+(card.classList.contains('leaving')?' leaving':'');if(card.className!==cl)card.className=cl;
   const identity=JSON.stringify([b.gizmo_user_id,b.telegram_id]);if(identity!==card.identity){card.identity=identity;delete details.dataset.loaded;setDeskText(detailStatus,'')}
   setDeskText(fields.tag,b.admin_created?'ОТ АДМИНА':b.mode==='arrival'?'В ТЕЧЕНИЕ ЧАСА':'КО ВРЕМЕНИ');setDeskText(fields.host,hostName(b.host_id));
-  setDeskText(fields.guest,(b.guest_name||b.username||'Гость')+(b.for_friend?' · для друга':''));setDeskText(fields.status,labels[b.status]||b.status);
+  fields.guest.disabled=!(Number(b.gizmo_user_id)>0);setDeskText(fields.guest,([b.guest_name,b.username,b.mobile_phone].filter((v,i,a)=>v&&a.indexOf(v)===i).join(' · ')||'Гость')+(b.for_friend?' · для друга':''));setDeskText(fields.status,labels[b.status]||b.status);
   setDeskText(fields.time,clubArrivalLabel(b.starts_at)+' → '+(b.duration_kind==='open'?'как пойдёт':fmt(b.ends_at)));
   if(!details.dataset.loaded)guestInfo([[b.first_name,b.last_name].filter(Boolean).join(' '),b.username,b.mobile_phone,b.gizmo_user_id,b.telegram_id]);
   fields.codeLabel.hidden=fields.code.hidden=!b.code;setDeskText(fields.code,b.code);setDeskText(fields.message,b.message||'');setDeskText(fields.id,'Бронь '+b.id);
@@ -127,7 +137,12 @@ function gizmoCard(b,stale){
  const header=add(card,'div','native-card-head','');
  add(header,'span','native-card-pc',hostName(b.host_id));
  add(header,'span','native-card-source'+(b.from_app?' from-app':''),b.from_app?'Мини-апп':'Gizmo Manager');
- add(card,'h3','native-card-name',b.guest_name||(b.account_id?'Гость № '+b.account_id:'Гость без имени'));
+ const guest=add(card,'div','native-card-guest','');
+ const title=add(guest,'h3','native-card-name','');
+ const name=b.guest_name||(b.account_id?'Гость № '+b.account_id:'Гость без имени');
+ if(b.account_id>0){const profile=add(title,'button','booking-guest',name);linkBookingGuest(card,profile,()=>b.account_id);profile.title='Открыть профиль гостя'}else title.textContent=name;
+ const contacts=[b.guest_username!==name?b.guest_username:'',b.guest_phone].filter(Boolean).join(' · ');
+ if(contacts)add(guest,'p','native-card-contacts',contacts);
  const start=new Date(b.starts_at),end=new Date(b.ends_at),startDate=gizmoDate.format(start),endDate=gizmoDate.format(end);
  const timing=add(card,'div','native-card-timing','');
  const range=startDate===endDate
@@ -181,9 +196,14 @@ function bookings(s){
   nodes.splice(0,nodes.length,...(app.length?[head('app','Из мини-аппа',app.length),...app]:[]),...(admin.length?[head('admin','От админа',adminCount),...admin]:[]));
  }
  if(native.length){
-  const heading=document.createElement('h3');heading.className='booking-section';heading.textContent='Gizmo · '+native.length;
+  const heading=grid.querySelector('.booking-section[data-key="gizmo"]')||document.createElement('h3');heading.className='booking-section';heading.dataset.key='gizmo';setDeskText(heading,'Gizmo · '+native.length);
   const stale=Date.now()-Date.parse(s.gizmo_bookings_at)>30000;
-  nodes.push(heading,...native.map(b=>gizmoCard(b,stale)));
+  nodes.push(heading,...native.map(b=>{
+   const previous=existing.get('gizmo-'+b.gizmo_id+'-'+b.host_id);
+   const key=JSON.stringify([b,stale,Date.parse(b.starts_at)>Date.now()]);
+   if(previous?.renderKey===key)return previous;
+   const node=gizmoCard(b,stale);node.renderKey=key;return node;
+  }));
  }
  reconcileDeskChildren(grid,nodes);markSelected();
 }

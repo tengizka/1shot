@@ -83,6 +83,8 @@
  window.openHostMenu=(id,start='main',hosts=[])=>{host=String(id);group=hosts.map(String);view=start;requestId=null;info=null;slot=null;menu.hidden=false;render();if(statusOf(host)==='busy')loadInfo();if(start==='login')$('menu-login-search')?.focus()};
  window.closeHostMenu=()=>{menu.hidden=true;host=null;infoSeq++};
  window.renderHostMenu=()=>{if(!host||menu.hidden||working)return;if(view==='main'){const b=activeBooking(host),key=JSON.stringify([statusOf(host),b?.id,b?.status,!!ownHold(host)]);if(menu.dataset.key!==key){menu.dataset.key=key;render();if(statusOf(host)==='busy'&&!info)loadInfo()}}};
+ // Account search and host details arrive after the initial placement.
+ new ResizeObserver(place).observe(menu);
  addEventListener('resize',place);
 
  function slotTimes(){const step=1800000,first=Math.ceil((Date.now()+5*60000)/step)*step,out=[];for(let t=first;t<Date.now()+86400000;t+=step)out.push(t);return out}

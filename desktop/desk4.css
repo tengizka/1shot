@@ -302,3 +302,24 @@ button:where(:not(#desk-map *)):active:not(:disabled){transform:scale(.97)}
 .native-card-day,.gizmo-reservation p.native-card-meta{color:#a1a79a;font:500 11px/1.4 Onest,sans-serif}
 .gizmo-reservation p.native-card-meta{margin:0}
 .gizmo-reservation p.native-card-meta.is-stale{color:#ffc86b}
+
+#compact-bookings{display:block;width:fit-content;margin:6px 0 8px;padding:4px 9px;border:1px solid #474842;border-radius:7px;background:transparent;color:var(--ink);font:600 11px/1.4 var(--read)}
+#compact-bookings[aria-pressed=true]{color:#a3ff10;border-color:#789d43}
+#grid .booking-guest{color:inherit;font:inherit;line-height:inherit;text-align:left;background:none;border:0;border-radius:0;padding:0;white-space:normal;overflow-wrap:anywhere;max-width:100%}
+#grid .booking-guest:not(:disabled):hover{text-decoration:underline;color:#b6ff62}
+#grid .booking-guest:disabled{opacity:1;cursor:default}
+#grid .native-card-contacts{margin:2px 0 0;color:#d4d7cc;font:500 13px/1.4 var(--read);overflow-wrap:anywhere}
+#grid.is-compact .card{padding:7px 9px;gap:3px;margin-block:3px;border-radius:9px}
+#grid.is-compact .native-card-pc,#grid.is-compact .native-card-source{padding:1px 5px}
+#grid.is-compact h3.native-card-name{font-size:14px}
+#grid.is-compact .native-card-hours{font-size:13px}
+#grid.is-compact .native-card-timing{padding-top:2px;border:0}
+#grid.is-compact .native-card-actions{margin:0}
+#grid.is-compact .native-card-actions button{min-height:24px;height:auto;padding:3px 8px}
+#host-menu{box-sizing:border-box;width:min(350px,calc(100vw - 16px));max-height:calc(100vh - 56px);overflow-y:auto;overscroll-behavior:contain}
+#host-menu .menu-info{grid-template-columns:repeat(2,minmax(0,1fr))}
+#host-menu .info-row{min-width:0;height:auto}
+#host-menu .info-row b{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.35}
+#host-menu .menu-options .account-option{flex:none;white-space:normal;overflow-wrap:anywhere}
+#host-menu .menu-options{overscroll-behavior:contain}
+#grid.is-compact{gap:4px}
