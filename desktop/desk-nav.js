@@ -10,9 +10,9 @@
   shift:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'
  };
  const GROUPS=[
-  {id:'hall',label:'Зал',pages:[['hall','Зал'],['rentals','Аренды']]},
-  {id:'guests',label:'Гости',pages:[['accounts','Найти гостя'],['registrations','Регистрация']]},
-  {id:'shift',label:'Смена',pages:[['stats','ТБанк и статистика'],['notes','Заметки']]}
+  {id:'hall',label:'Зал',pages:[['hall','Зал']]},
+  {id:'guests',label:'Гости',pages:[['accounts','Гости и пароли'],['registrations','Регистрация']]},
+  {id:'shift',label:'Смена',pages:[['handoff','Передача'],['rentals','Аренды'],['reviews','Сверка'],['notes','Заметки'],['stats','ТБанк'],['stock','Товары']]}
  ];
  const old=name=>nav.querySelector(`.tab[data-panel="${name}"]`);
  const groupOf=name=>GROUPS.find(g=>g.pages.some(([p])=>p===name));

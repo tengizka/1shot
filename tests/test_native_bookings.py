@@ -23,6 +23,7 @@ class NativeBookingTests(unittest.TestCase):
         self.gizmo.hosts.return_value = [{"id": 37, "number": 105, "state": 0}]
         self.gizmo.sessions.return_value = []
         self.cloud = Mock()
+        self.cloud.desk.return_value = {"ok": True}
         self.worker = NativeBookings(self.gizmo, self.cloud, LegacyBridge(self.gizmo, self.cloud, None), 0, 60)
         self.records = []
         self.gizmo.request.side_effect = self.respond
@@ -94,14 +95,14 @@ class NativeBookingTests(unittest.TestCase):
         self.worker.observe()
         self.gizmo.sessions.return_value = []
         calendar, _, _ = self.worker.observe()
-        self.assertEqual(calendar["hosts"], [{"host_id": "105", "status": "busy"}])
+        self.assertEqual(calendar["hosts"], [{"host_id": "105", "status": "busy", "availability_state": "restarting"}])
         self.assertEqual(self.worker.create(self.job)["status"], "failed")
         self.assertTrue(all(call.args[0] == "GET" for call in self.gizmo.request.call_args_list))
 
     def test_active_session_blocks_booking_even_for_a_later_start(self):
         self.gizmo.sessions.return_value = [{"hostNumber": 105, "userId": 99}]
         calendar, _, _ = self.worker.observe()
-        self.assertEqual(calendar["hosts"], [{"host_id": "105", "status": "busy"}])
+        self.assertEqual(calendar["hosts"], [{"host_id": "105", "status": "busy", "availability_state": "playing"}])
         self.assertEqual(self.worker.create(self.job)["status"], "failed")
         self.assertTrue(all(call.args[0] == "GET" for call in self.gizmo.request.call_args_list))
 
@@ -144,7 +145,7 @@ class NativeBookingTests(unittest.TestCase):
 
     def test_desk_guest_name_is_cached_and_never_sent_with_schedule(self):
         self.records.append(self.row)
-        self.gizmo.user.return_value = {"firstName": "Анна", "lastName": "Иванова", "username": "anna"}
+        self.gizmo.user.return_value = {"firstName": "Анна", "lastName": "Иванова", "username": "anna", "mobilePhone": "+70000000077"}
         state = {"review_count": 0, "changed": []}
         self.worker.server = Mock(side_effect=lambda op, **kw: {
             "mode": {"enabled": True}, "sync": state, "claim": {},
@@ -154,6 +155,8 @@ class NativeBookingTests(unittest.TestCase):
         self.assertEqual(self.worker.calendar[0]["guest_name"], "Анна Иванова")
         self.worker.tick()
         self.worker.refresh_guest_name()
+        self.assertEqual(self.worker.calendar[0]["guest_username"], "anna")
+        self.assertEqual(self.worker.calendar[0]["guest_phone"], "+70000000077")
         self.gizmo.user.assert_called_once_with(88)
         payload = self.worker.server.call_args_list[-2].kwargs
         self.assertEqual(set(payload["reservations"][0]), {"gizmo_id", "host_id", "starts_at", "ends_at"})

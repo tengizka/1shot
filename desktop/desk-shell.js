@@ -15,7 +15,8 @@
  let stockItems=null,stockError='',stockUpdated='';
  function renderStock(){
   const query=stockSearch.value.trim().toLocaleLowerCase('ru');
-  const matching=(stockItems||[]).filter(item=>[item.name,item.group].some(text=>text.toLocaleLowerCase('ru').includes(query)));
+  const filter=$('stock-filter').value;
+  const matching=(stockItems||[]).filter(item=>[item.name,item.group].some(text=>text.toLocaleLowerCase('ru').includes(query))&&(filter==='all'||filter==='low'&&item.low&&item.quantity>0||filter==='out'&&item.quantity!==null&&item.quantity<=0));
   const rows=matching.map(item=>{
    const row=document.createElement('tr');
    const state=item.quantity===null?'Нет данных':item.quantity<=0?'Нет в наличии':item.low?'Мало':'В наличии';
@@ -46,7 +47,7 @@
  }
  stockTab.addEventListener('click',()=>{if(stockItems===null)loadStock()});
  stockRefresh.onclick=loadStock;
- stockSearch.oninput=()=>{if(!stockRefresh.disabled)renderStock()};
+ stockSearch.oninput=$('stock-filter').onchange=()=>{if(!stockRefresh.disabled)renderStock()};
  stockSearch.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();stockSearch.blur()}};
 
  const exportRun=$('data-export-run'),exportStatus=$('data-export-status');

@@ -2,17 +2,18 @@
    Desk counts it once a day by itself; «Обновить» counts again now (about a minute, Gizmo is slow on big reports). */
 (()=>{
  const tab=document.createElement('button');tab.className='tab';tab.dataset.panel='stats';tab.textContent='Статистика';
- tab.onclick=()=>{panel('stats');load()};
+ tab.onclick=()=>panel('stats');
+ window.loadDeskReports=()=>{if(current?.owner_tools_available===true)load()};
  document.querySelector('nav').insertBefore(tab,document.querySelector('nav [data-panel="notes"]')||document.querySelector('nav [data-panel="sound"]'));
  const section=document.createElement('section');section.id='panel-stats';section.hidden=true;
- section.innerHTML=`<div class="page-head"><h2>Статистика</h2></div>
+ section.innerHTML=`<div class="page-head"><h2>Сверка ТБанка</h2></div>
   <section class="surface tbank" id="tbank">
    <div class="tbank-head"><div><h3>ТБанк за смену</h3><p class="note" id="tbank-since"></p></div>
-    <div class="tbank-actions"><button type="button" id="tbank-start-open">Считать с…</button><button type="button" id="tbank-close">Закрыть смену</button></div></div>
+    <div class="tbank-actions"><button type="button" id="tbank-start-open">Считать с…</button><button type="button" id="tbank-close">Закрыть счётчик Desk</button></div></div>
    <form id="tbank-start" class="tbank-start" hidden>
     <label>Считать ТБанк с<input type="datetime-local" id="tbank-start-at" enterkeyhint="done" required></label>
     <button type="submit">Пересчитать</button>
-    <p class="note">Забыли нажать «Закрыть смену»? Найдите в Gizmo первую платёжку ТБанка этой смены и поставьте её дату и время — Desk пересчитает всё с этого момента.</p>
+    <p class="note">Забыли нажать «Закрыть счётчик Desk»? Найдите в Gizmo первую платёжку ТБанка этой смены и поставьте её дату и время — Desk пересчитает всё с этого момента.</p>
    </form>
    <div class="tbank-numbers"><div><small>Пришло через ТБанк</small><b id="tbank-sum">—</b></div><div><small>Операций</small><b id="tbank-count">—</b></div></div>
    <p class="note tbank-safe">Кнопка только обнуляет этот счётчик в Desk. Смена в Gizmo не закрывается и вообще не трогается.</p>
@@ -213,11 +214,11 @@
   btn.disabled=!!r.busy;setDeskText(btn,r.busy?'Собираем…':'Обновить');
   setDeskText(msg,r.error||(r.busy?'Собираем статистику из Gizmo. Это около минуты, можно работать дальше.':st?'':'Статистики ещё нет. Нажмите «Обновить».'));
   if(st&&body.dataset.at!==st.at){body.dataset.at=st.at;render(st)}
-  clearTimeout(timer);if(r.busy&&!section.hidden)timer=setTimeout(load,4000);
+  clearTimeout(timer);if(r.busy&&document.body.dataset.view==='owner')timer=setTimeout(load,4000);
  }
  btn.onclick=async()=>{btn.disabled=true;await invoke('refresh_club_stats');load()};
 
- // ТБанк: recounted from Gizmo's log every 30 s while the tab is open; «Закрыть смену» takes two taps.
+ // ТБанк: recounted from Gizmo's log every 30 s while the tab is open; «Закрыть счётчик Desk» takes two taps.
  const T=id=>section.querySelector('#'+id);
  const when=v=>new Date(v).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
  const clock=v=>new Date(v).toLocaleTimeString('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'});
@@ -244,7 +245,7 @@
  T('tbank-start').onsubmit=async e=>{e.preventDefault();const v=T('tbank-start-at').value;if(!v)return;
   const r=await invoke('set_tbank_start',shiftId,v+':00+03:00');
   if(r?.ok){T('tbank-start').hidden=true;setDeskText(T('tbank-message'),'Пересчитали с '+v.replace('T',' '));tbank(true)}else setDeskText(T('tbank-message'),r?.error||'Нет ответа')};
- T('tbank-close').onclick=e=>armTap(e.currentTarget,'Точно закрыть?',async()=>{
+ T('tbank-close').onclick=e=>deskConfirm('Закрыть счётчик Desk','ТБанк · с '+(T('tbank-since').textContent.replace(/^С /,'')||'начала смены')+'. В Gizmo смена останется открытой.',async()=>{
   const b=T('tbank-close');b.disabled=true;setDeskText(T('tbank-message'),'Считаем итог…');
   const r=await invoke('close_tbank_shift',shiftId,true);b.disabled=false;
   if(r?.ok){const c=r.closed;window.deskFlash?.('Смена закрыта: '+rub(c.sum));setDeskText(T('tbank-message'),`Итог смены: ${rub(c.sum)}, ${num(c.count)} операций. Новый счёт пошёл с ${clock(c.end)}.`);tbank(true)}

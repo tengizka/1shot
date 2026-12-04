@@ -15,6 +15,23 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   await page.route('**/*',r=>{const u=new URL(r.request().url()),file='desktop/'+(u.pathname==='/'?'index.html':u.pathname.slice(1));if(u.host==='desk.test'&&fs.existsSync(file))return r.fulfill({contentType:file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.woff2')?'font/woff2':'text/html',body:fs.readFileSync(file)});return r.abort()});
   await page.goto('https://desk.test');await page.waitForSelector('#desk-splash',{state:'detached'});
   
+  const freeTile=page.locator('#desk-map [data-host-id="11"]');
+  const busyTile=page.locator('#desk-map [data-host-id="12"]');
+  assert.match(await freeTile.getAttribute('aria-label'),/Свободен/);
+  assert.equal(await freeTile.locator('.pc-state').isVisible(),false,'free tiles only show the centered PC number');
+  await page.setViewportSize({width:980,height:540});
+  for(const [status,availability,visible,full] of [
+   ['busy','playing','Игра',/Занят/],['reserved','held','Блок',/Поставлен блок/],
+   ['busy','restarting','Рест.',/Перезагрузка/],['broken','unavailable','Рем.',/Ремонт/],
+   ['unknown',null,'Офл.',/Нет связи/],['connecting',null,'Вход',/Подключение/]]) {
+   await page.evaluate(async ([status,availability])=>{state.hosts[1].status=status;state.hosts[1].availability_state=availability;await refresh()},[status,availability]);
+   const mark=busyTile.locator('.pc-state');
+   assert.equal(await mark.innerText(),visible);
+   assert.match(await busyTile.getAttribute('aria-label'),full);
+   assert.equal(await mark.evaluate(e=>e.scrollWidth<=e.clientWidth),true,'status fits without clipping');
+  }
+  await page.evaluate(async()=>{state.hosts[1].status='busy';state.hosts[1].availability_state='playing';await refresh()});
+  await page.setViewportSize({width:1200,height:900});
   const first=page.locator('[data-booking-id="a"]');await first.locator('summary').click();await page.waitForFunction(()=>document.querySelector('[data-booking-id="a"] details').dataset.loaded==='1');
   await page.evaluate(()=>{
    window.originalCard=document.querySelector('[data-booking-id="a"]');window.originalDetail=originalCard.querySelector('details');window.originalHost=document.querySelector('[data-host-id="11"]');
@@ -37,7 +54,13 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   await page.waitForFunction(()=>document.querySelector('[data-request-id="reset-a"]').textContent.includes('Тестовая ошибка'));
   await page.evaluate(async()=>{state.rows=state.rows.filter(b=>b.id!=='b');state.password_requests=state.password_requests.filter(r=>r.id!=='reset-b');await refresh()});
   assert.equal(await page.locator('[data-booking-id="b"]').count(),0);assert.equal(await page.locator('[data-request-id="reset-b"]').count(),0);
-  await page.locator('.group-tab[data-group="hall"]').click();await page.locator('section:not([hidden]) .subnav button[data-page="hall"]').click();await first.getByRole('button',{name:'Отменить бронь',exact:true}).click();await first.getByRole('button',{name:'Отменить бронь',exact:true}).click();assert.deepEqual(await page.evaluate(()=>calls.filter(c=>c[0]==='cancel')),[['cancel','a']]);
+  await page.locator('.group-tab[data-group="hall"]').click();
+  await first.getByRole('button',{name:'Отменить бронь',exact:true}).click();
+  assert.equal(await page.evaluate(()=>calls.some(c=>c[0]==='cancel')),false,'no command before confirmation');
+  await page.locator('#desk-confirm [value=confirm]').click();
+  // HTMLDialogElement schedules the close event after the click completes.
+  await page.waitForFunction(()=>calls.some(c=>c[0]==='cancel'));
+  assert.deepEqual(await page.evaluate(()=>calls.filter(c=>c[0]==='cancel')),[['cancel','a']]);
   assert.equal(await first.locator('h2').evaluate(e=>getComputedStyle(e).userSelect),'text');
   assert.deepEqual(errors,[]);console.log('Desk stability PASS: stable cards/hosts, no unchanged-card mutations, details/selection/caret/search preserved, keyed request queue, copy success/failure, cancellation identity.');
  }finally{await browser.close()}
