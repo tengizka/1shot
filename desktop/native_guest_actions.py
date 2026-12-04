@@ -1,5 +1,6 @@
 """One-shot guest actions on an existing native reservation. No unlock, logout or power API."""
 import os
+import re
 import time
 
 from .services import ApiError
@@ -117,8 +118,9 @@ def compatible(worker, job, hid):
 
 
 def process_remote(worker, job):
-    # Only the opted-in, isolated pilot seat. Server independently has the same restriction.
-    if not worker.release_on_arrival or not (worker.arrival_pilot_pc == job["host_id"] == "104"):
+    # Accept only configured gaming PCs. The server independently checks the hall, current
+    # mapping, club switch, authenticated booking owner and fresh worker before permitting a call.
+    if not isinstance(job.get("host_id"), str) or not re.fullmatch(r"1[1-5]|2[1-5]|10[1-6]|20[1-8]|30[1-4]|40[1-2]", job["host_id"]):
         return
     ref = {"id": job["id"], "token": job["token"]}
     permit = lambda op: worker.server(op, **ref).get("ok") is True

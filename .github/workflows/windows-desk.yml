@@ -150,12 +150,12 @@ jobs:
           retention-days: 30
           if-no-files-found: error
   release:
-    # Single authorized 4.2.14 rollout from the tested candidate; ordinary pushes do not publish.
+    # Single authorized 5.0.0 rollout from the tested candidate; ordinary pushes do not publish.
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.publish) ||
       (github.event_name == 'push' &&
        github.ref == 'refs/heads/codex/desk-booking-fixes-20261204' &&
-       github.event.head_commit.message == 'Publish Desk 4.2.14 for native guest check-in and cancellation')
+       github.event.head_commit.message == 'Publish Desk 5.0.0 with hall-wide guest start from Supabase settings')
     needs: [browser-regression, build]
     runs-on: ubuntu-latest
     permissions:
@@ -173,4 +173,4 @@ jobs:
           VERSION=$(python3 -c "from desktop.version import VERSION; print(VERSION)")
           TAG="desk-v$VERSION"
           if gh release view "$TAG" >/dev/null 2>&1; then echo "Release $TAG already exists; bump desktop/version.py"; exit 1; fi
-          gh release create "$TAG" setup/1SHOT-Desk-Setup.exe setup/1SHOT-Desk-Setup.exe.sha256 --target "$GITHUB_SHA" --title "1SHOT Desk $VERSION" --notes "Установщик 1SHOT Desk $VERSION. Уже установленный Desk обновится сам: Настройки → Обновление."
+          gh release create "$TAG" setup/1SHOT-Desk-Setup.exe setup/1SHOT-Desk-Setup.exe.sha256 --target "$GITHUB_SHA" --title "1SHOT Desk $VERSION" --notes "Установщик 1SHOT Desk $VERSION. Обновление на стойке: Настройки → Обновление. Дальше Desk скачивает стабильные релизы в фоне, установку подтверждает сотрудник."
