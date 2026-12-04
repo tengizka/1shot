@@ -85,8 +85,18 @@ const assert=require('node:assert/strict');
   await page.locator('#btn-login').click();
   await page.locator('#club-booking[open]').waitFor();
   assert.match(await page.locator('#gizmo-seat').innerText(),/104/);
-  assert.match(await page.locator('#gizmo-summary').innerText(),/23:30.*02:30.*МСК/s);
-  assert.match(await page.locator('#gizmo-summary').innerText(),/Оплата в клубе/);
+  const reserve=page.locator('#gizmo-submit');
+  assert.match(await reserve.getAttribute('aria-label'),/23:30.*02:30.*МСК/s);
+  assert.equal(await page.locator('#gizmo-summary').count(),0,'no bulky quote panel');
+  assert.match(await page.locator('#gizmo-pay-note').innerText(),/Оплата в клубе/);
+  const originalViewport=page.viewportSize();
+  for(const [width,height] of [[340,576],[390,844]]){
+   await page.setViewportSize({width,height});
+   await page.evaluate(()=>document.querySelector('.gizmo-book-scroll').scrollTop=0);
+   const fit=await reserve.evaluate(e=>{const box=e.getBoundingClientRect();const hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);return box.top>=0&&box.bottom<=innerHeight&&e.contains(hit)});
+   assert.equal(fit,true,'reserve action is already on screen before scrolling at '+width+'×'+height);
+  }
+  await page.setViewportSize(originalViewport);
   assert.equal(await page.evaluate(()=>JSON.stringify(sessionStorage).includes('club-fixture')),false,'do not persist password with guest intent');
   assert.equal(writes.length,0,'login and selected offer do not create a booking');
   await page.locator('#gizmo-submit').click();

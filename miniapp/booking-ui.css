@@ -85,3 +85,26 @@
   border-radius:0!important;
 }
 #club-booking:has(#gizmo-booking:not([hidden])) #club-error {color:#ffcadb}
+
+/* Only the booking details scroll. The action stays above Telegram's safe area. */
+#club-booking[open]:has(#gizmo-booking:not([hidden])) {
+  display:flex;
+  flex-direction:column;
+  inset:calc(var(--safe-top,0px) + 10px) 0 calc(var(--safe-bot,0px) + 10px)!important;
+  max-height:calc(100dvh - var(--safe-top,0px) - var(--safe-bot,0px) - 20px)!important;
+  overflow:hidden;
+}
+#club-booking[open]:has(#gizmo-booking:not([hidden])) > :is(.club-sheet-head,#club-error) {flex:none}
+#gizmo-booking:not([hidden]) {display:flex;flex-direction:column;min-height:0}
+.gizmo-book-scroll {flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:thin}
+.gizmo-book-actions {flex:none;padding-top:7px;border-top:1px solid #252525;background:#000}
+.gizmo-book-actions #gizmo-submit {margin:0;line-height:1.26}
+#gizmo-pay-note {margin:0 0 6px;text-align:center;color:#bbb;font:600 11px/1.2 Onest,system-ui,sans-serif}
+@media (max-height:680px) {
+  #gizmo-booking {margin-top:7px}
+  .native-hero {padding-bottom:10px}
+  #gizmo-instant {min-height:60px;padding-block:8px}
+  #gizmo-times {gap:8px;margin:9px 0}
+  #gizmo-times .bk-slots button {min-height:49px}
+  #gizmo-times legend {margin-bottom:4px}
+}

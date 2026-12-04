@@ -13,6 +13,7 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
  container.id = 'gizmo-booking';
  container.hidden = true;
  container.innerHTML = `
+ <div class="gizmo-book-scroll">
   <header class="bk-hero native-hero">
    <h2 id="gizmo-seat"></h2><span class="bk-room" id="gizmo-room"></span><p class="bk-specs" id="gizmo-specs"></p>
   </header>
@@ -24,10 +25,13 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
    <fieldset id="gizmo-until" disabled hidden><legend>До</legend><div class="bk-slots" id="gizmo-end" role="group" aria-label="Конец брони"></div></fieldset>
   </div>
   <p id="gizmo-conflict" role="status"></p>
-  <div id="gizmo-summary" class="guest-book-summary" hidden><strong id="gizmo-summary-time"></strong><p>Оплата в клубе. Бронь не покупает игровое время.</p><p>Если опаздываешь, позвони в клуб. Отменить можно в «Моя бронь».</p></div>
   <button type="button" id="gizmo-shorten" class="club-cancel" hidden></button>
   <button type="button" id="gizmo-other" class="club-cancel" hidden>Другой ПК</button>
-  <button type="button" id="gizmo-submit" class="btn-main"></button>`;
+ </div>
+ <footer class="gizmo-book-actions" id="gizmo-actions">
+  <p id="gizmo-pay-note" hidden>Оплата в клубе</p>
+  <button type="button" id="gizmo-submit" class="btn-main"></button>
+ </footer>`;
  $('club-mine').before(container);
 
  let backend = 'desk', seat = null, start = 0, end = 0, selected = null;
@@ -81,9 +85,12 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
   $('gizmo-times').hidden = fresh() && occupied;
   submit.hidden = fresh() && occupied;
   submit.disabled = isBusy() || backend!=='gizmo' || !writesAllowed() || (!fresh() ? !!pending : !valid(start,end) || !!seat && status!=='free');
-  $('gizmo-summary').hidden=!valid(start,end);
-  if(valid(start,end))$('gizmo-summary-time').textContent=display(start)+' → '+display(end)+' МСК';
-  submit.textContent = !fresh() ? 'Повторить' : valid(start,end) ? 'Забронировать · '+clock.format(start)+'–'+clock.format(end) : 'Забронировать';
+  const chosen=valid(start,end);
+  $('gizmo-actions').hidden=submit.hidden;
+  $('gizmo-pay-note').hidden=!chosen||!fresh();
+  submit.textContent = !fresh() ? 'Повторить' : chosen ? 'Забронировать · '+clock.format(start)+'–'+clock.format(end) : 'Забронировать';
+  if(chosen&&fresh())submit.setAttribute('aria-label','Забронировать · '+display(start)+' → '+display(end)+' МСК');
+  else submit.removeAttribute('aria-label');
   for (const id of ['gizmo-from','gizmo-shorten','gizmo-other','gizmo-expand']) $(id).disabled = isBusy();
   $('gizmo-until').disabled = isBusy() || !start;
  }
