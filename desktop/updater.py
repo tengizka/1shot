@@ -62,20 +62,23 @@ class Updater:
         """Newest published Desk release that has both assets."""
         best = None
         for release in releases or []:
-            if release.get('draft') or not str(release.get('tag_name', '')).startswith(TAG_PREFIX):
+            if release.get('draft') or release.get('prerelease') or not str(release.get('tag_name', '')).startswith(TAG_PREFIX):
                 continue
             assets = {a.get('name'): a for a in release.get('assets') or []}
             if ASSET not in assets or CHECKSUM not in assets:
                 continue
             version = parse_version(release['tag_name'])
-            if not version:
+            if not version or not version[1]:
                 continue
             if best is None or version > parse_version(best['tag_name']):
                 best = release
         return best
 
     def check(self):
-        self._set(phase='checking', error='')
+        with self.lock:
+            if self.state['phase'] in ('checking','downloading','ready','installing'):
+                return dict(self.state)
+            self.state.update(phase='checking', error='')
         try:
             response = self.http.get(API, headers={'Accept': 'application/vnd.github+json', 'User-Agent': '1SHOT-Desk'}, timeout=15)
             response.raise_for_status()
@@ -92,17 +95,20 @@ class Updater:
         return self.snapshot()
 
     def download(self):
-        release = self.release
-        if not release:
-            self._set(phase='error', error='Сначала проверьте обновления')
-            return self.snapshot()
+        with self.lock:
+            if self.state['phase'] in ('checking','downloading','ready','installing'):
+                return dict(self.state)
+            release = self.release
+            if not release:
+                self.state.update(phase='error', error='Сначала проверьте обновления')
+                return dict(self.state)
+            self.state.update(phase='downloading', progress=0, error='')
         assets = {a['name']: a for a in release['assets']}
         target_dir = self.home / 'updates'
-        target_dir.mkdir(parents=True, exist_ok=True)
         target = target_dir / (release['tag_name'] + '-' + ASSET)
         part = target.with_suffix('.part')
-        self._set(phase='downloading', progress=0, error='')
         try:
+            target_dir.mkdir(parents=True, exist_ok=True)
             checksum = self.http.get(assets[CHECKSUM]['browser_download_url'], headers={'User-Agent': '1SHOT-Desk'}, timeout=15)
             checksum.raise_for_status()
             expected = checksum.text.strip().split()[0].lower()

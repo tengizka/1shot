@@ -44,20 +44,14 @@ class AccountsTests(unittest.TestCase):
   self.gizmo.methods=[{'id':4,'name':'Т-Банк','isEnabled':True},{'id':5,'name':'Онлайн','isEnabled':True}]
   with self.assertRaisesRegex(UnsafeOperation,'PAYMENT_ONLINE_METHOD_ID'):self.api.execute({'kind':'topup','gizmo_user_id':7,'payload':{'amount':1000}})
   self.assertFalse(any(w[0]=='v2.0/paymentintent/deposit' for w in self.gizmo.writes))
- def test_lock_only_expected_session(self):
+ def test_retired_one_way_lock_never_changes_gizmo(self):
   payload=session_record(self.gizmo.active[0])
-  res=self.api.execute({'kind':'lock','gizmo_user_id':7,'payload':payload})
-  self.assertEqual(res,'Экран ПК заблокирован')
-  self.assertTrue(any(w[0].startswith('hosts/') and w[0].endswith('/lock/true') for w in self.gizmo.writes))
- def test_lock_changed_session_refused(self):
-  payload=session_record(self.gizmo.active[0])
-  self.gizmo.active[0]['lastLogin']='2026-09-25T11:00:00Z'
-  with self.assertRaises(UnsafeOperation):self.api.execute({'kind':'lock','gizmo_user_id':7,'payload':payload})
- def test_lock_ended_session_handled(self):
-  payload=session_record(self.gizmo.active[0])
-  self.gizmo.active=[]
-  res=self.api.execute({'kind':'lock','gizmo_user_id':7,'payload':payload})
-  self.assertEqual(res,'Сессия уже завершена')
+  for mode in ('expected','newer','ended'):
+   if mode=='newer': self.gizmo.active[0]['lastLogin']='2026-09-25T11:00:00Z'
+   if mode=='ended': self.gizmo.active=[]
+   with self.subTest(mode=mode), self.assertRaisesRegex(UnsafeOperation,'блокировка больше недоступна'):
+    self.api.execute({'kind':'lock','gizmo_user_id':7,'payload':payload})
+  self.assertEqual(self.gizmo.writes,[])
  def test_logout_only_expected_session(self):
   payload=session_record(self.gizmo.active[0]);self.api.execute({'kind':'logout','gizmo_user_id':7,'payload':payload});self.assertEqual(len(self.gizmo.writes),1)
  def test_new_session_not_logged_out(self):

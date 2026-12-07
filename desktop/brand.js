@@ -1,1 +1,1 @@
-window.DESK_BUILD = {"version": "4.2.11", "author": "made tengizka", "title": "1SHOT / CLUB DESK · v4.2.11"};
+window.DESK_BUILD = {"version": "5.0.0", "build": 4, "author": "made tengizka", "title": "1SHOT / CLUB DESK · v5.0.0"};
