@@ -150,12 +150,12 @@ jobs:
           retention-days: 30
           if-no-files-found: error
   release:
-    # Authorized 5.0.0 build 3 with unchanged product version; ordinary pushes do not publish.
+    # Authorized 5.0.0 build 4 with unchanged product version; ordinary pushes do not publish.
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.publish) ||
       (github.event_name == 'push' &&
        github.ref == 'refs/heads/codex/desk-booking-fixes-20261204' &&
-       github.event.head_commit.message == 'Publish Desk 5.0.0 build 3 with readable hall tiles')
+       github.event.head_commit.message == 'Publish Desk 5.0.0 build 4 with visible owner tab')
     needs: [browser-regression, build]
     runs-on: ubuntu-latest
     permissions:
@@ -179,7 +179,7 @@ jobs:
             BUILD=$(python3 -c "from desktop.version import VERSION_INFO; print(VERSION_INFO[-1])")
             TAG="desk-v$VERSION-build$BUILD"
             TITLE="$TITLE · сборка $BUILD"
-            NOTES="Номер версии остаётся 5.0.0. Сборка $BUILD: читаемые номера и статусы на карте зала. Поставьте этот установщик вручную на стойке."
+            NOTES="Номер версии остаётся 5.0.0. Сборка $BUILD: вкладка кабинета владельца всегда видна, права доступа не меняются. Поставьте этот установщик вручную на стойке."
             flags+=(--latest=false)
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then echo "Release $TAG already exists"; exit 1; fi

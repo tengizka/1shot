@@ -121,10 +121,15 @@
  stock.page.append(pane('stock'));stock.tab.addEventListener('click',()=>{setting('stock').click();pane('stock').hidden=false});
  const reports=node('div',null,'owner-reports');
  for(const el of [document.querySelector('.stats-club-head'),$('stats-message'),$('stats-body')].filter(Boolean))reports.append(el);
- const ownerBar=node('div',null,'owner-nav');owner.page.append(ownerBar,reports);
+ const ownerBar=node('div',null,'owner-nav');
+ const ownerGate=node('p','Отчёты и операции доступны только в режиме владельца.','surface note owner-gate');
+ ownerGate.setAttribute('role','status');
+ owner.page.append(ownerGate,ownerBar,reports);
+ let activeOwnerKey=null;
  const ownerBody=[['reports','Отчёты',reports],['regulars','Постоянники',pane('regulars')],['export','Экспорт',pane('export')],['tests','Тестовые операции',pane('tests')]];
  const ownerTab=(key)=>{
   if(current?.owner_tools_available!==true)return;
+  activeOwnerKey=key;
   for(const [id,,body] of ownerBody){body.hidden=id!==key;if(id===key&&id!=='reports')setting(id)?.click()}
   ownerBar.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.owner===key)));
   if(key==='reports')window.loadDeskReports?.();
@@ -132,8 +137,17 @@
  for(const [key,title,body] of ownerBody){
   const b=btn(title,()=>ownerTab(key));b.dataset.owner=key;ownerBar.append(b);owner.page.append(body)
  }
- owner.tab.hidden=true;owner.tab.classList.add('owner-tab');
- owner.tab.onclick=()=>{if(current?.owner_tools_available===true){panel('owner');ownerTab('reports')}};
+ function showOwnerAccess(allowed){
+  ownerGate.hidden=allowed;
+  ownerBar.hidden=!allowed;
+  if(!allowed){
+   activeOwnerKey=null;
+   for(const [,,body] of ownerBody)body.hidden=true;
+  }else if(view==='owner'&&!activeOwnerKey)ownerTab('reports');
+ }
+ owner.tab.classList.add('owner-tab');
+ showOwnerAccess(false);
+ owner.tab.onclick=()=>{panel('owner');activeOwnerKey=null;showOwnerAccess(current?.owner_tools_available===true)};
  for(const id of ['regulars','tests','export','stock'])setting(id).hidden=true;
  if(pane('tests'))pane('tests').prepend(node('p','Тестовый час и тестовый заказ создают реальные операции в Gizmo и могут затронуть депозит. Используйте отдельный тестовый аккаунт.', 'note'));
  if(pane('export'))pane('export').prepend(node('p','Выгрузка включает гостей, визиты, продажи и остатки. Получатель: подключённый сервер клуба. Не запускайте выгрузку на общей смене.', 'note'));
@@ -201,7 +215,7 @@
   renderPreview('handoff-rent-list',(s.rentals||[]).map(r=>(s.rental_items?.[r.item]||r.item)+(r.host?' · '+hostName(r.host):'')+(r.at?' · с '+fmt(r.at*1000):'')),'Ничего не выдано');
   renderPreview('handoff-booking-list',next.map(b=>hostName(b.host_id)+' · '+deskBookingRange(b)),'Нет будущих броней');
   setDeskText($('handoff-guest'),(s.password_requests?.length||0)+(s.registrations?.filter(r=>r.status==='pending').length||0));setDeskText($('handoff-review'),reviewCount);
-  owner.tab.hidden=s.owner_tools_available!==true;if(owner.tab.hidden&&view==='owner')panel('hall');
+  showOwnerAccess(s.owner_tools_available===true);
   const existing=new Map([...queue.children].map(d=>[d.dataset.id,d]));
   const cards=(s.booking_reviews||[]).map(r=>renderReview(r,existing.get(String(r.id))));
   for(const b of late)if(!pending.some(q=>String(q.host_id)===String(b.host_id))){

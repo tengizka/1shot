@@ -31,7 +31,7 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#desk-host-context').isHidden(),true);
   assert.equal(await pc14.evaluate(e=>document.activeElement===e),true);
-  assert.equal(await page.locator('.owner-tab').isHidden(),true);
+  assert.equal(await page.locator('#panel-handoff .subnav [data-page=owner]').count(),1);
   const nextTime=await page.evaluate(()=>new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'}).format(Date.parse(current.gizmo_bookings[0].starts_at)));
   assert.equal(await page.locator('[data-host-id="15"] .future-booking-mark').textContent(),'В '+nextTime);
   assert.match(await page.locator('[data-host-id="15"]').getAttribute('aria-label'),/Бронь с .* МСК/);
@@ -132,8 +132,17 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   await page.locator('#desk-review-jump').click();await page.locator('.desk-review summary').click();
   await page.locator('.review-owner').fill('Оператор');await page.locator('.desk-review').getByRole('button',{name:'Передать',exact:true}).click();
   await page.waitForFunction(()=>calls.some(c=>c[0]==='review'));
-  assert.equal(await page.locator('.owner-tab').isHidden(),true);
-  await page.evaluate(()=>{ownerMode=true;return refresh()});await page.locator('.owner-tab').click();
+  await page.locator('#panel-reviews .subnav [data-page=owner]').click();
+  assert.equal(await page.locator('#panel-owner .owner-gate').isVisible(),true);
+  assert.equal(await page.locator('#panel-owner .owner-nav').isHidden(),true);
+  assert.equal(await page.locator('#panel-owner .owner-reports').isHidden(),true);
+  await page.evaluate(()=>{ownerMode=true;return refresh()});
+  assert.equal(await page.locator('#panel-owner .owner-gate').isHidden(),true);
+  assert.equal(await page.locator('#panel-owner .owner-nav').isVisible(),true);
+  assert.equal(await page.locator('#panel-owner .owner-reports').isVisible(),true);
+  await page.evaluate(()=>{ownerMode=false;return refresh()});
+  assert.equal(await page.locator('#panel-owner .owner-nav').isHidden(),true);
+  assert.equal(await page.locator('#panel-owner .owner-reports').isHidden(),true);
   assert.equal(await page.getByRole('heading',{name:'Кабинет владельца'}).isVisible(),true);
   await page.locator('[aria-label="Скрыть в трей"]').click();assert.ok(await page.evaluate(()=>calls.some(c=>c[0]==='close')));assert.deepEqual(errors,[]);
   console.log('Desk UI passed: local Unbounded, 30-PC map, admin cancellation, sound settings, verified account reset UI, custom window controls.');

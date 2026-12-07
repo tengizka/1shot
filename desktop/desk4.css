@@ -384,3 +384,6 @@ button:where(:not(#desk-map *)):active:not(:disabled){transform:scale(.97)}
 .shift-preview{padding:10px 12px}.shift-preview h3{margin:0 0 7px}.shift-list{padding-left:17px;margin:0;font:550 12px/1.5 var(--read);font-variant-numeric:tabular-nums}
 /* A short floating panel must scroll, not squash the form controls behind the slot grid. */
 #host-menu>*{flex-shrink:0}
+
+#panel-owner > [hidden]{display:none!important}
+#panel-owner .owner-gate{padding:16px;margin:0}

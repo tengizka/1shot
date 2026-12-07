@@ -85,7 +85,7 @@
  const texts={idle:'',checking:'Проверяем обновления…',latest:'У вас последняя версия.',available:'Есть новая версия.',downloading:'Скачиваем обновление…',ready:'Обновление скачано.',installing:'Устанавливаем…'};
  window.renderUpdate=s=>{
   const u=s.update;if(!u)return;
-  setDeskText($('update-current'),'v'+(u.current||s.version||DESK_BUILD.version));setDeskText($('update-latest'),u.latest?'v'+u.latest:'—');
+  setDeskText($('update-current'),'v'+(u.current||s.version||DESK_BUILD.version)+(DESK_BUILD.build?' · сборка '+DESK_BUILD.build:''));setDeskText($('update-latest'),u.latest?'v'+u.latest:'—');
   setDeskText(msg,u.phase==='error'?u.error:texts[u.phase]||'');msg.classList.toggle('error',u.phase==='error');
   bar.hidden=u.phase!=='downloading';bar.firstElementChild.style.width=(u.progress||0)+'%';
   run.hidden=!['available','ready'].includes(u.phase);setDeskText(run,u.phase==='ready'?'Установить и перезапустить':'Скачать обновление');
