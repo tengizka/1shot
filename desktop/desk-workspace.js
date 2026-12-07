@@ -117,14 +117,40 @@
   for(const option of $('desk-booking-filters').children)option.setAttribute('aria-pressed',String(option===b));
   window.applyDeskBookingFilter();
  };
- const shift=addPage('handoff','Передача смены'),reviews=addPage('reviews','Нужны действия'),stock=addPage('stock','Товары'),owner=addPage('owner','Кабинет владельца');
+ const shift=addPage('handoff','Передача смены'),reviews=addPage('reviews','Нужны действия'),stock=addPage('stock','Товары'),owner=addPage('owner','Для Тенгиза');
  stock.page.append(pane('stock'));stock.tab.addEventListener('click',()=>{setting('stock').click();pane('stock').hidden=false});
  const reports=node('div',null,'owner-reports');
  for(const el of [document.querySelector('.stats-club-head'),$('stats-message'),$('stats-body')].filter(Boolean))reports.append(el);
  const ownerBar=node('div',null,'owner-nav');
- const ownerGate=node('p','Отчёты и операции доступны только в режиме владельца.','surface note owner-gate');
- ownerGate.setAttribute('role','status');
- owner.page.append(ownerGate,ownerBar,reports);
+ const ownerGate=node('div',null,'surface owner-gate');
+ const ownerHint=node('p','Проверяем доступ…','note');
+ const pinForm=node('form',null,'owner-pin-form'),pinLabel=node('label','Код доступа');
+ const pin=node('input');pin.type='password';pin.inputMode='numeric';pin.autocomplete='off';pin.maxLength=12;pin.required=true;
+ pinLabel.append(pin);const submit=node('button','Открыть');submit.type='submit';pinForm.append(pinLabel,submit);
+ const pinMessage=node('p','','note');pinMessage.setAttribute('role','status');
+ ownerGate.append(ownerHint,pinForm,pinMessage);owner.page.append(ownerGate,ownerBar,reports);
+ let ownerSession=0,pinBusy=false;
+ async function closeOwner(){
+  if(!current?.owner_pin_ready)return;
+  ++ownerSession;pin.value='';pinMessage.textContent='';
+  if(current)current.owner_tools_available=false;
+  showOwnerAccess(false);
+  try{await window.pywebview?.api?.lock_tengiz_section?.()}catch{}
+ }
+ window.closeTengizSection=closeOwner;
+ pinForm.onsubmit=async e=>{
+  e.preventDefault();if(pinBusy||view!=='owner'||!current?.owner_pin_ready)return;
+  const session=ownerSession;pinBusy=true;submit.disabled=true;
+  const code=pin.value;pin.value='';
+  try{
+   const r=await window.pywebview.api.unlock_tengiz_section(code);
+   if(session!==ownerSession||view!=='owner'){await closeOwner();return}
+   if(!r?.ok){setDeskText(pinMessage,r?.error||'Не удалось проверить код.');pin.focus();return}
+   setDeskText(pinMessage,'');await refresh();
+  }catch{setDeskText(pinMessage,'Не удалось проверить код.')}
+  finally{pinBusy=false;submit.disabled=false}
+ };
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&view==='owner')closeOwner()});
  let activeOwnerKey=null;
  const ownerBody=[['reports','Отчёты',reports],['regulars','Постоянники',pane('regulars')],['export','Экспорт',pane('export')],['tests','Тестовые операции',pane('tests')]];
  const ownerTab=(key)=>{
@@ -138,13 +164,16 @@
   const b=btn(title,()=>ownerTab(key));b.dataset.owner=key;ownerBar.append(b);owner.page.append(body)
  }
  function showOwnerAccess(allowed){
-  ownerGate.hidden=allowed;
+  if(manualLock)manualLock.hidden=!current?.owner_pin_ready;
+  ownerGate.hidden=allowed;pinForm.hidden=allowed||!current?.owner_pin_ready;
+  setDeskText(ownerHint,current?.owner_pin_ready?'Введите код доступа.':'Этот профиль Desk не подключён. Войти можно из доверенного рабочего профиля Тенгиза.');
   ownerBar.hidden=!allowed;
   if(!allowed){
    activeOwnerKey=null;
    for(const [,,body] of ownerBody)body.hidden=true;
   }else if(view==='owner'&&!activeOwnerKey)ownerTab('reports');
  }
+ const manualLock=btn('Закрыть раздел',closeOwner,'owner-manual-lock');ownerBar.append(manualLock);
  owner.tab.classList.add('owner-tab');
  showOwnerAccess(false);
  owner.tab.onclick=()=>{panel('owner');activeOwnerKey=null;showOwnerAccess(current?.owner_tools_available===true)};

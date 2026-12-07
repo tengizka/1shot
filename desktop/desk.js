@@ -6,6 +6,7 @@ const hostName=id=>String(id)==='1'?'PS5':'ПК '+id;
 let current=null,selectedHost=null,foundAccount=null,inFlight=false,soundLoaded=false,selectedResetRequest=null,view='hall';
 
 function panel(name){
+ if(view==='owner'&&name!=='owner')window.closeTengizSection?.();
  view=name;window.closeHostMenu?.();
  document.querySelectorAll('main>section[id^=panel-]').forEach(e=>e.hidden=e.id!=='panel-'+name);
  document.body.dataset.view=name;

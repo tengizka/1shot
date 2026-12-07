@@ -12,7 +12,7 @@
  const GROUPS=[
   {id:'hall',label:'Зал',pages:[['hall','Зал']]},
   {id:'guests',label:'Гости',pages:[['accounts','Гости и пароли'],['registrations','Регистрация']]},
-  {id:'shift',label:'Смена',pages:[['handoff','Передача'],['rentals','Аренды'],['reviews','Сверка'],['notes','Заметки'],['stats','ТБанк'],['stock','Товары'],['owner','Кабинет владельца']]}
+  {id:'shift',label:'Смена',pages:[['handoff','Передача'],['rentals','Аренды'],['reviews','Сверка'],['notes','Заметки'],['stats','ТБанк'],['stock','Товары'],['owner','Для Тенгиза']]}
  ];
  const old=name=>nav.querySelector(`.tab[data-panel="${name}"]`);
  const groupOf=name=>GROUPS.find(g=>g.pages.some(([p])=>p===name));

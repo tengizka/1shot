@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from .engine import Controller,Store
 from .accounts import Accounts
+from .owner_privacy import OwnerPrivacy
 from .recent import RecentPayers
 from .regulars import Regulars
 from .promo_notes import PromoNotes
@@ -71,7 +72,7 @@ class App:
                 self.native_config_error='Проверьте статус и единицы длительности броней Gizmo в настройках Desk'
         from .booking_reviews import BookingReviews
         self.booking_reviews=BookingReviews(self.cloud,self.native_bookings)
-        self.owner_tools_available=os.getenv('DESK_OWNER_TOOLS','').strip().lower()=='true'
+        self._owner_privacy=OwnerPrivacy(os.getenv('DESK_OWNER_TOOLS','').strip().lower()=='true',os.getenv('DESK_TENGIZ_PIN',''))
         self.stop=threading.Event();self.kick=threading.Event();self.queues=[];self.lock=threading.RLock();self.operations=threading.RLock();self.exit_prompt=threading.Lock()
         self.controller.stopping=self.stop.is_set
         self.controller.restarting=lambda host_id:host_id!='1' and host_id in self.bridge.players_and_restarting()[1]
@@ -149,13 +150,23 @@ class App:
                 self.host_rows=self.bridge.collect_hosts();self.last_sync=time.time()
             return {'ok':True}
         except Exception as error:return {'error':str(error)[:160] or 'Gizmo не подтвердил блокировку'}
+    def _owner_allowed(self):
+        gate=getattr(self,'_owner_privacy',None)
+        return bool(gate and gate.allowed())
+    def unlock_tengiz_section(self,pin):
+        gate=getattr(self,'_owner_privacy',None)
+        return gate.unlock(pin) if gate else {'error':'Раздел не подключён к этому рабочему профилю.'}
+    def lock_tengiz_section(self):
+        gate=getattr(self,'_owner_privacy',None)
+        if gate:gate.lock()
+        return {'ok':True}
     def test_accounts(self):
-        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
+        if not self._owner_allowed():return {'error':'Раздел «Для Тенгиза» закрыт'}
         try:return {'ok':True,'accounts':self.tests.list()}
         except Exception as error:return {'error':str(error)[:160] or 'Не удалось получить список'}
     def test_order(self,username):
         """«Тестовый заказ»: the cheapest item for this guest, from the owner's account, paid from the deposit."""
-        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
+        if not self._owner_allowed():return {'error':'Раздел «Для Тенгиза» закрыт'}
         try:
             from .test_order import place
             from .services import money_gizmo
@@ -163,13 +174,13 @@ class App:
         except Exception as error:return {'error':str(error)[:200] or 'Не удалось сделать тестовый заказ'}
     def test_free_hour(self,username):
         """«Тестовый бесплатный час»: the registration free hour for one account by nickname, every step reported."""
-        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
+        if not self._owner_allowed():return {'error':'Раздел «Для Тенгиза» закрыт'}
         try:
             from .promo import test_hour
             with self.operations:return test_hour(self.gizmo,username)
         except Exception as error:return {'ok':False,'steps':[str(error)[:200] or 'Не получилось']}
     def delete_test_account(self,uid):
-        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
+        if not self._owner_allowed():return {'error':'Раздел «Для Тенгиза» закрыт'}
         try:
             with self.operations:return self.tests.delete(uid)
         except Exception as error:return {'error':str(error)[:160] or 'Не удалось удалить аккаунт'}
@@ -225,7 +236,8 @@ class App:
         # The installer replaces the files and starts Desk again; stop the agent cleanly first.
         threading.Timer(0.6,self.quit,kwargs={'confirmed':True}).start()
         return {'ok':True}
-    def minimize(self):self.window.minimize()
+    def minimize(self):
+        self.lock_tengiz_section();self.window.minimize()
     def maximize(self):
         self.maximized=not self.maximized
         self.window.maximize() if self.maximized else self.window.restore()
@@ -303,11 +315,11 @@ class App:
         try:return {'user':self.accounts.directory.get(int(id),fresh=True)}
         except Exception:return {'error':'Аккаунт недоступен. Повторите поиск'}
     def start_data_export(self):
-        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
+        if not self._owner_allowed():return {'error':'Раздел «Для Тенгиза» закрыт'}
         return self.data_export.start()
 
     def data_export_state(self):
-        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
+        if not self._owner_allowed():return {'error':'Раздел «Для Тенгиза» закрыт'}
         return self.data_export.snapshot()
 
     def product_stock(self):
@@ -317,27 +329,27 @@ class App:
             return {'error': str(error)[:160] or 'Не удалось загрузить остатки'}
 
     def start_regulars(self,minimum_visits,minimum_spend):
-        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
+        if not self._owner_allowed():return {'error':'Раздел «Для Тенгиза» закрыт'}
         return self.regulars.start(minimum_visits,minimum_spend)
     def regulars_state(self):
-        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
+        if not self._owner_allowed():return {'error':'Раздел «Для Тенгиза» закрыт'}
         return self.regulars.snapshot()
     def club_stats_state(self):
         """«Статистика»: the last collected club statistics (kept on this PC) and whether a new count is running."""
-        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
+        if not self._owner_allowed():return {'error':'Раздел «Для Тенгиза» закрыт'}
         return self.club_stats.snapshot()
     def promo_notes_start(self,word):
         """«Акции»: count the guests whose Gizmo note mentions the promo word (e.g. «горилл»)."""
-        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
+        if not self._owner_allowed():return {'error':'Раздел «Для Тенгиза» закрыт'}
         try:return self.promo_notes.start(word)
         except Exception as error:return {'error':str(error)}
     def promo_notes_day(self,hours=24):
         """«Акции → Все заметки за сутки»: every Gizmo note of the last hours, the gorilla and 600 ones marked."""
-        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
+        if not self._owner_allowed():return {'error':'Раздел «Для Тенгиза» закрыт'}
         try:return self.promo_notes.start_day(hours)
         except Exception as error:return {'error':str(error)}
     def promo_notes_state(self):
-        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
+        if not self._owner_allowed():return {'error':'Раздел «Для Тенгиза» закрыт'}
         return self.promo_notes.snapshot()
     def recent_payers(self):
         """«Недавно пополнялись»: up to 3 guests who paid in Gizmo lately and are not playing yet."""
@@ -356,7 +368,7 @@ class App:
         try:return self.tbank.close(shift_id,confirmed)
         except Exception:return {'error':'Не удалось закрыть смену счётчика'}
     def refresh_club_stats(self):
-        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
+        if not self._owner_allowed():return {'error':'Раздел «Для Тенгиза» закрыт'}
         return self.club_stats.refresh()
     def notes(self):
         return {'notes':self.store.get('desk-notes',[])}
@@ -576,7 +588,7 @@ class App:
             if self.native_bookings:
                 from .manual_native_bookings import ManualNativeBookings
                 manual_reviews=ManualNativeBookings(self.native_bookings,self.store,self.controller.guard).reviews()
-            return {'owner_tools_available':getattr(self,'owner_tools_available',False),'booking_reviews':[*manual_reviews,*self.booking_reviews.rows],
+            return {'owner_tools_available':self._owner_allowed(),'owner_pin_ready':bool(getattr(self,'_owner_privacy',None) and self._owner_privacy.configured),'booking_reviews':[*manual_reviews,*self.booking_reviews.rows],
                     'booking_reviews_at':self.booking_reviews.observed_at,'booking_reviews_error':self.booking_reviews.error,
                     'rentals':self.rentals.list(),'rental_history':self.rentals.history()[-200:],'rental_items':RENTAL_ITEMS,'password_grants':self.password_grants,'password_ready':self.password_ready and self.online,'registrations':self.registrations,'registration_history':self.registration.history()[:100],'registration_ready':self.registration_ready and self.online,'password_sync_error':'Статус заявки на пароль изменился: требуется сверка с сервером' if any(v.get('conflict') for v in self.store.get('password-outcomes',{}).values()) else '', 'backend_label':getattr(self.cloud,'label','Сервер'),'online':self.online,'error':' · '.join(x for x in (self.error,'Еда: '+self.food.error if self.food.error else '') if x),'food':dict(self.food.status),'sync_error':self.sync_error,'last_sync':self.last_sync,'rows':self.rows,'gizmo_bookings':self.native_bookings.calendar if self.native_bookings else [],'gizmo_bookings_at':self.native_bookings.calendar_at if self.native_bookings else None,'alerts':len(self.store.get('alerts',{})),'update':self.updater.snapshot(),'version':VERSION,'muted':time.time()<self.muted_until,'sound':self.sound.settings,'hosts':self.host_rows,'password_requests':self.password_requests,'protocol_ready':self.protocol_ready,'queues':self.queues,'direct':getattr(self.cloud,'direct',False)}
     def acknowledge(self):
@@ -649,7 +661,7 @@ class App:
     def reveal(self,*_):self.window.show();self.window.restore()
     def close(self):
         if self.exiting:return True
-        self.window.hide();return False
+        self.lock_tengiz_section();self.window.hide();return False
     def quit(self,*_,confirmed=True):
         # Desk asks inside its own window (two-tap button); no system message boxes.
         if self.exiting or not self.exit_prompt.acquire(blocking=False):return

@@ -109,8 +109,10 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   // Compact hall to native manual booking, reconciliation and protected owner lane.
   await page.evaluate(()=>{
    const api=window.pywebview.api, snapshot=api.snapshot;
-   window.ownerMode=false;window.reviewAssignment='';
-   api.snapshot=async()=>{const state=await snapshot();state.owner_tools_available=ownerMode;state.hosts.push({host_id:'203',status:'free',availability_state:'free'});
+   window.ownerMode=false;window.ownerReady=false;window.reviewAssignment='';
+   api.unlock_tengiz_section=async code=>{ownerMode=ownerReady&&code==='8142';return ownerMode?{ok:true}:{error:'Неверный код.'}};
+   api.lock_tengiz_section=async()=>{ownerMode=false;return {ok:true}};
+   api.snapshot=async()=>{const state=await snapshot();state.owner_pin_ready=ownerReady;state.owner_tools_available=ownerMode;state.hosts.push({host_id:'203',status:'free',availability_state:'free'});
     state.booking_reviews=[{id:'review-1',host_id:'203',status:'review',reason:'Ответ Desk потерялся',starts_at:new Date().toISOString(),assignee:reviewAssignment,history:[]}];return state};
    api.create_manual_booking=async(...args)=>{calls.push(['manual',...args]);return {ok:true,booking_id:'manual-1'}};
    api.booking_review_action=async(id,a,who)=>{calls.push(['review',id,a,who]);reviewAssignment=who;return {ok:true,message:'Записано'}};
@@ -136,14 +138,22 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   assert.equal(await page.locator('#panel-owner .owner-gate').isVisible(),true);
   assert.equal(await page.locator('#panel-owner .owner-nav').isHidden(),true);
   assert.equal(await page.locator('#panel-owner .owner-reports').isHidden(),true);
-  await page.evaluate(()=>{ownerMode=true;return refresh()});
+  assert.equal(await page.locator('#panel-owner .owner-pin-form').isHidden(),true);
+  await page.evaluate(()=>{ownerReady=true;return refresh()});
+  const ownerPin=page.getByLabel('Код доступа');
+  await ownerPin.fill('00');await ownerPin.press('Enter');
+  await page.getByText('Неверный код.',{exact:true}).waitFor();
+  assert.equal(await page.locator('#panel-owner .owner-reports').isHidden(),true);
+  await ownerPin.fill('8142');await ownerPin.press('Enter');
+  await page.locator('#panel-owner .owner-nav').waitFor();
+
   assert.equal(await page.locator('#panel-owner .owner-gate').isHidden(),true);
   assert.equal(await page.locator('#panel-owner .owner-nav').isVisible(),true);
   assert.equal(await page.locator('#panel-owner .owner-reports').isVisible(),true);
-  await page.evaluate(()=>{ownerMode=false;return refresh()});
+  await page.getByRole('button',{name:'Закрыть раздел'}).click();await page.locator('#panel-owner .owner-pin-form').waitFor();
   assert.equal(await page.locator('#panel-owner .owner-nav').isHidden(),true);
   assert.equal(await page.locator('#panel-owner .owner-reports').isHidden(),true);
-  assert.equal(await page.getByRole('heading',{name:'Кабинет владельца'}).isVisible(),true);
+  assert.equal(await page.getByRole('heading',{name:'Для Тенгиза'}).isVisible(),true);
   await page.locator('[aria-label="Скрыть в трей"]').click();assert.ok(await page.evaluate(()=>calls.some(c=>c[0]==='close')));assert.deepEqual(errors,[]);
   console.log('Desk UI passed: local Unbounded, 30-PC map, admin cancellation, sound settings, verified account reset UI, custom window controls.');
  }finally{await browser.close()}

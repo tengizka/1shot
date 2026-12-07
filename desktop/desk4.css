@@ -387,3 +387,7 @@ button:where(:not(#desk-map *)):active:not(:disabled){transform:scale(.97)}
 
 #panel-owner > [hidden]{display:none!important}
 #panel-owner .owner-gate{padding:16px;margin:0}
+
+.owner-gate .note{margin:0}.owner-pin-form{display:flex;align-items:end;gap:12px;margin:12px 0}
+.owner-pin-form[hidden]{display:none}.owner-pin-form label{display:grid;gap:5px}
+.owner-pin-form input{width:9rem;letter-spacing:.13em}.owner-nav .owner-manual-lock{margin-inline-start:auto}

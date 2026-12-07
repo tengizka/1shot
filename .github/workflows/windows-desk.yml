@@ -83,7 +83,7 @@ jobs:
       - name: Test guest-selected password grants
         run: python -m unittest discover -s tests -p test_guest_passwords.py
       - name: Test on-screen notices and self-update
-        run: python -m unittest tests.test_toast tests.test_updater
+        run: python -m unittest tests.test_toast tests.test_updater tests.test_owner_privacy_gate
       - name: Mini-app ships the registration application UI
         shell: pwsh
         run: |
@@ -150,12 +150,12 @@ jobs:
           retention-days: 30
           if-no-files-found: error
   release:
-    # Authorized 5.0.1 in-app update; ordinary pushes do not publish.
+    # Authorized 5.0.2 in-app update; ordinary pushes do not publish.
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.publish) ||
       (github.event_name == 'push' &&
        github.ref == 'refs/heads/codex/desk-booking-fixes-20261204' &&
-       github.event.head_commit.message == 'Publish Desk 5.0.1 for in-app updates')
+       github.event.head_commit.message == 'Publish Desk 5.0.2 with private tab')
     needs: [browser-regression, build]
     runs-on: ubuntu-latest
     permissions:
@@ -171,6 +171,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(python3 -c "from desktop.version import VERSION; print(VERSION)")
+          if [[ "$GITHUB_EVENT_NAME" == push && "$VERSION" != 5.0.2 ]]; then echo "Unexpected release version"; exit 1; fi
           TAG="desk-v$VERSION"
           TITLE="1SHOT Desk $VERSION"
           NOTES="Установщик 1SHOT Desk $VERSION. Обновление на стойке: Настройки → Обновление."
