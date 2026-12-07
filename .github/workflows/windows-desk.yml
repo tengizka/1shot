@@ -150,12 +150,12 @@ jobs:
           retention-days: 30
           if-no-files-found: error
   release:
-    # Authorized 5.0.0 build 4 with unchanged product version; ordinary pushes do not publish.
+    # Authorized 5.0.1 in-app update; ordinary pushes do not publish.
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.publish) ||
       (github.event_name == 'push' &&
        github.ref == 'refs/heads/codex/desk-booking-fixes-20261204' &&
-       github.event.head_commit.message == 'Publish Desk 5.0.0 build 4 with visible owner tab')
+       github.event.head_commit.message == 'Publish Desk 5.0.1 for in-app updates')
     needs: [browser-regression, build]
     runs-on: ubuntu-latest
     permissions:
@@ -174,7 +174,7 @@ jobs:
           TAG="desk-v$VERSION"
           TITLE="1SHOT Desk $VERSION"
           NOTES="Установщик 1SHOT Desk $VERSION. Обновление на стойке: Настройки → Обновление."
-          flags=()
+          flags=(--latest=true)
           if [ "$VERSION" = "5.0.0" ]; then
             BUILD=$(python3 -c "from desktop.version import VERSION_INFO; print(VERSION_INFO[-1])")
             TAG="desk-v$VERSION-build$BUILD"
