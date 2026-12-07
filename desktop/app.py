@@ -98,14 +98,28 @@ class App:
         self.tests=TestAccounts(self.cloud,self.gizmo)
         self.rows=[];self.alerts={};self.notified_cursor=0;self.muted_until=0;self.window=None;self.tray=None;self.exiting=False
         self.toaster=None;self.updater=Updater(HOME,VERSION)
-    def alarm(self,kind=None):self.sound.play(kind)
+    def alarm(self,kind=None):
+        if not self.exiting and time.time() >= self.muted_until:
+            return self.sound.play(kind)
+    def stop_sound(self):
+        self.sound.stop()
+        return True
+    def choose_sound_file(self):
+        import webview
+        try:
+            paths=self.window.create_file_dialog(webview.FileDialog.OPEN,allow_multiple=False,file_types=('WAV (*.wav)',))
+            return self.sound.import_wav(paths[0]) if paths else {'cancelled':True}
+        except (ValueError,OSError) as exc:return {'error':str(exc)[:160]}
     def sound_settings(self,settings):return self.sound.configure(settings)
-    def toast(self,kind,title,text):
+    def toast(self,kind,title,text,sound_token=None):
         # One-shot on-screen notice in the 1SHOT style; the tray balloon is only a fallback.
         from datetime import datetime,timezone,timedelta
         stamp=(datetime.now(timezone.utc)+timedelta(hours=3)).strftime('%H:%M')+' МСК'
         try:
-            if getattr(self,'toaster',None):self.toaster.show(kind,title,text,stamp);return
+            if getattr(self,'toaster',None):
+                self.toaster.show(kind,title,text,stamp,lifetime=self.sound.settings['duration'] if kind!='update' else 30,
+                                  on_dismiss=(lambda:self.sound.stop(sound_token)) if sound_token is not None else None)
+                return
         except Exception:pass
         if getattr(self,'tray',None):
             try:self.tray.notify(text[:200],title[:60])
@@ -207,8 +221,9 @@ class App:
             return {'ok':True}
         except Exception:return {'error':'Не удалось скопировать'}
     def preview_sound(self,preset):
-        try:self.sound.play_preset(preset);return {'ok':True}
+        try:return {'ok':time.time()>=self.muted_until and self.sound.play_preset(preset) is not None}
         except ValueError as error:return {'error':str(error)}
+        except (RuntimeError,OSError):return {'error':'Не удалось воспроизвести сигнал. Проверьте устройство вывода Windows.'}
     def check_update(self):
         try:return self.updater.check()
         except Exception:return {'phase':'error','error':'Не удалось проверить обновления'}
@@ -578,7 +593,7 @@ class App:
                 manual_reviews=ManualNativeBookings(self.native_bookings,self.store,self.controller.guard).reviews()
             return {'owner_tools_available':getattr(self,'owner_tools_available',False),'booking_reviews':[*manual_reviews,*self.booking_reviews.rows],
                     'booking_reviews_at':self.booking_reviews.observed_at,'booking_reviews_error':self.booking_reviews.error,
-                    'rentals':self.rentals.list(),'rental_history':self.rentals.history()[-200:],'rental_items':RENTAL_ITEMS,'password_grants':self.password_grants,'password_ready':self.password_ready and self.online,'registrations':self.registrations,'registration_history':self.registration.history()[:100],'registration_ready':self.registration_ready and self.online,'password_sync_error':'Статус заявки на пароль изменился: требуется сверка с сервером' if any(v.get('conflict') for v in self.store.get('password-outcomes',{}).values()) else '', 'backend_label':getattr(self.cloud,'label','Сервер'),'online':self.online,'error':' · '.join(x for x in (self.error,'Еда: '+self.food.error if self.food.error else '') if x),'food':dict(self.food.status),'sync_error':self.sync_error,'last_sync':self.last_sync,'rows':self.rows,'gizmo_bookings':self.native_bookings.calendar if self.native_bookings else [],'gizmo_bookings_at':self.native_bookings.calendar_at if self.native_bookings else None,'alerts':len(self.store.get('alerts',{})),'update':self.updater.snapshot(),'version':VERSION,'muted':time.time()<self.muted_until,'sound':self.sound.settings,'hosts':self.host_rows,'password_requests':self.password_requests,'protocol_ready':self.protocol_ready,'queues':self.queues,'direct':getattr(self.cloud,'direct',False)}
+                    'rentals':self.rentals.list(),'rental_history':self.rentals.history()[-200:],'rental_items':RENTAL_ITEMS,'password_grants':self.password_grants,'password_ready':self.password_ready and self.online,'registrations':self.registrations,'registration_history':self.registration.history()[:100],'registration_ready':self.registration_ready and self.online,'password_sync_error':'Статус заявки на пароль изменился: требуется сверка с сервером' if any(v.get('conflict') for v in self.store.get('password-outcomes',{}).values()) else '', 'backend_label':getattr(self.cloud,'label','Сервер'),'online':self.online,'error':' · '.join(x for x in (self.error,'Еда: '+self.food.error if self.food.error else '') if x),'food':dict(self.food.status),'sync_error':self.sync_error,'last_sync':self.last_sync,'rows':self.rows,'gizmo_bookings':self.native_bookings.calendar if self.native_bookings else [],'gizmo_bookings_at':self.native_bookings.calendar_at if self.native_bookings else None,'alerts':len(self.store.get('alerts',{})),'update':self.updater.snapshot(),'version':VERSION,'muted':time.time()<self.muted_until,'sound':self.sound.status(),'hosts':self.host_rows,'password_requests':self.password_requests,'protocol_ready':self.protocol_ready,'queues':self.queues,'direct':getattr(self.cloud,'direct',False)}
     def acknowledge(self):
         with self.lock:self.store.set('alerts',{})
         self.sound.stop()
@@ -623,10 +638,10 @@ class App:
             try:
                 notices=self.notifications.consume(self.store.get('alerts',{}))
                 if notices:
-                    for event in notices[-3:]:self.toast(*describe(event,self.rows))
-                    if self.sound.settings['enabled']:
-                        kind='attention' if any(e.get('kind')=='attention' for e in notices) else notices[-1].get('kind')
-                        self.alarm(kind)
+                    kind='attention' if any(e.get('kind')=='attention' for e in notices) else notices[-1].get('kind')
+                    try:token=self.alarm(kind)
+                    except (OSError,RuntimeError,ValueError):token=None  # Still display notices without a sound device.
+                    for event in notices[-3:]:self.toast(*describe(event,self.rows),sound_token=token)
             except Exception:
                 # Notification failure must never stop reservation processing.
                 pass
@@ -664,11 +679,14 @@ class App:
         import pystray
         from PIL import Image
         icon=Image.open(ROOT/'desktop'/'assets'/'tray-icon.png').convert('RGBA')
-        self.tray=pystray.Icon('1SHOT',icon,f'1SHOT Desk v{VERSION} · {AUTHOR}',pystray.Menu(pystray.MenuItem('Открыть',self.reveal,default=True),pystray.MenuItem('Выход',lambda *_:self.quit())))
+        self.tray=pystray.Icon('1SHOT',icon,f'1SHOT Desk v{VERSION} · {AUTHOR}',pystray.Menu(pystray.MenuItem('Открыть',self.reveal,default=True),pystray.MenuItem('Выключить сигнал',lambda *_:self.stop_sound()),pystray.MenuItem('Выход',lambda *_:self.quit())))
         threading.Thread(target=self.tray.run,daemon=True).start()
         import webview
-        def factory(html,x,y,width,height):
-            return webview.create_window('1SHOT',html=html,x=x,y=y,width=width,height=height,min_size=(width,height),resizable=False,frameless=True,easy_drag=False,shadow=False,focus=False,on_top=True,background_color='#000000')
+        class ToastButton:
+            def __init__(self,callback):self._callback=callback
+            def dismiss(self):self._callback()
+        def factory(html,x,y,width,height,dismiss):
+            return webview.create_window('1SHOT',html=html,js_api=ToastButton(dismiss),x=x,y=y,width=width,height=height,min_size=(width,height),resizable=False,frameless=True,easy_drag=False,shadow=False,focus=False,on_top=True,background_color='#000000')
         def screen():
             s=webview.screens[0] if webview.screens else None
             return (s.width,s.height) if s else (1920,1080)

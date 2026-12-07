@@ -6,7 +6,7 @@
 
 <div class="window-bar">
  <div class="pywebview-drag-region"><img src="assets/tray-icon.png" alt=""><span id="window-title">1SHOT / CLUB DESK</span></div>
- <div class="status-chips"><span id="connection">СЕРВЕР · …</span><span id="gizmo-connection">GIZMO · …</span><span id="clock-chip"></span></div>
+ <div class="status-chips"><button type="button" class="silence-alert" id="sound-stop-global" hidden>Выключить сигнал</button><span id="connection">СЕРВЕР · …</span><span id="gizmo-connection">GIZMO · …</span><span id="clock-chip"></span></div>
  <div class="window-actions">
   <button onclick="invoke('minimize')" aria-label="Свернуть"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 6h8"/></svg></button>
   <button onclick="invoke('maximize')" aria-label="Развернуть"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.5" y="1.5" width="9" height="9"/></svg></button>
@@ -99,8 +99,11 @@
  <div class="settings-pane" data-settings="sound">
   <section class="surface sound-settings">
    <div class="sound-top"><label class="switch"><input type="checkbox" id="sound-enabled" checked><i aria-hidden="true"></i><span>Звук уведомлений</span></label>
-   <label class="volume">Громкость <output id="volume-label">60%</output><input type="range" id="sound-volume" min="0" max="100" value="60"></label></div>
+   <label class="volume">Громкость <output id="volume-label">100%</output><input type="range" id="sound-volume" min="0" max="100" value="100"></label></div>
    <div id="sound-presets" class="sound-presets" role="radiogroup" aria-label="Мелодия"></div>
+   <div class="signal-line"><label for="sound-duration">Длительность уведомления</label><select id="sound-duration"><option value="30">30 секунд</option><option value="60">1 минута</option><option value="120" selected>2 минуты</option><option value="300">5 минут</option><option value="0">Пока не нажму «Принято»</option></select></div>
+   <div class="signal-line"><div><strong>Свой звук</strong><small id="sound-file-name">Локальный WAV · до 15 секунд</small></div><div class="signal-buttons"><button type="button" id="sound-use-custom" hidden>Выбрать свой</button><button type="button" id="sound-file">Загрузить WAV</button></div></div>
+   <div class="signal-buttons"><button type="button" id="sound-preview">Прослушать</button><button type="button" id="sound-stop">Остановить звук</button></div>
    <p id="sound-result" role="status"></p>
   </section>
  </div>

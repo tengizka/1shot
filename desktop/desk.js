@@ -318,7 +318,8 @@ async function refresh(){
   const requests=s.password_requests||[];setDeskText($('requests-count'),requests.length);$('requests-count').toggleAttribute('data-zero',!requests.length);
   const resetKey=JSON.stringify(requests);if(refresh.resetKey!==resetKey){renderResetRequests(requests);refresh.resetKey=resetKey}
   window.renderGuestPasswords?.(s);window.renderDeskWorkspace?.(s);
-  if(!soundLoaded&&s.sound){soundLoaded=true;soundState=s.sound;$('sound-volume').value=s.sound.volume;$('sound-enabled').checked=s.sound.enabled;$('volume-label').value=s.sound.volume+'%';renderSoundPresets()}
+  if(!soundLoaded&&s.sound){soundLoaded=true;loadSound(s.sound)}
+  $('sound-stop-global').hidden=!s.sound?.playing;
  }catch{$('connection').textContent='ПАНЕЛЬ НЕДОСТУПНА'}finally{inFlight=false}
 }
 // Guest profile card: every field copies on click, like the PC menu.
@@ -366,18 +367,54 @@ function renderResetRequests(requests){
  if(!nodes.length){const empty=box.querySelector('.empty-requests')||document.createElement('p');empty.className='empty-requests';setDeskText(empty,'Ожидающих запросов нет');nodes.push(empty)}
  reconcileDeskChildren(box,nodes);
 }
-/* Sound: on/off, volume and one melody; every change saves at once, a tap on a melody plays it. */
-const SOUNDS=[['soft','Лайм','две ноты вверх'],['bell','Колокол','чистый звон'],['drop','Капля','мягко вниз'],['chord','Аккорд','тёплый'],['tick','Тик-тик','тихо и коротко']];
-let soundState={preset:'soft',volume:60,enabled:true};
+/* Local front-desk notifications. Serialize settings writes, not playback stop. */
+const SOUNDS=[['soft','Лайм','восходящий'],['bell','Колокол','звонкий'],['drop','Капля','нисходящий'],['chord','Аккорд','мелодичный'],['tick','Тик-тик','ритмичный']];
+let soundState={preset:'soft',volume:100,duration:120,enabled:true,custom_name:''}, soundWrites=Promise.resolve();
 function renderSoundPresets(){
  const box=$('sound-presets');
- if(!box.children.length)for(const [id,name,hint] of SOUNDS){const b=document.createElement('button');b.type='button';b.dataset.preset=id;b.setAttribute('role','radio');b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9Z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg><strong></strong><small></small>';b.querySelector('strong').textContent=name;b.querySelector('small').textContent=hint;b.onclick=async()=>{soundState.preset=id;renderSoundPresets();await saveSound();invoke('preview_sound',id)};box.append(b)}
+ if(!box.children.length)for(const [id,name,hint] of SOUNDS){
+  const b=document.createElement('button');b.type='button';b.dataset.preset=id;b.setAttribute('role','radio');
+  b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9Z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg><strong></strong><small></small>';
+  b.querySelector('strong').textContent=name;b.querySelector('small').textContent=hint;
+  b.onclick=()=>selectSound(id);box.append(b);
+ }
  for(const b of box.children)b.setAttribute('aria-checked',String(b.dataset.preset===soundState.preset));
+ $('sound-use-custom').hidden=!soundState.custom_name;
+ $('sound-use-custom').setAttribute('aria-pressed',String(soundState.preset==='custom'));
+ setDeskText($('sound-file-name'),soundState.custom_name||'Локальный WAV · до 15 секунд');
+ $('sound-preview').disabled=!soundState.enabled||!soundState.volume;
 }
-async function saveSound(){soundState={preset:soundState.preset,volume:Number($('sound-volume').value),enabled:$('sound-enabled').checked};const r=await invoke('sound_settings',soundState);setDeskText($('sound-result'),r?'':'Не удалось сохранить')}
+function loadSound(s){
+ soundState={...soundState,...s};$('sound-volume').value=soundState.volume;
+ $('volume-label').value=soundState.volume+'%';$('sound-enabled').checked=soundState.enabled;
+ $('sound-duration').value=String(soundState.duration);renderSoundPresets();
+}
+function saveSound(){
+ const config={preset:soundState.preset,volume:Number($('sound-volume').value),enabled:$('sound-enabled').checked,duration:Number($('sound-duration').value)};
+ Object.assign(soundState,config);renderSoundPresets();
+ soundWrites=soundWrites.catch(()=>null).then(async()=>{
+  const r=await invoke('sound_settings',config);setDeskText($('sound-result'),!r||r.error?(r?.error||'Не удалось сохранить звук'):'');
+  return !!r&&!r.error;
+ });return soundWrites;
+}
+async function previewSound(){
+ if(!soundState.enabled||!soundState.volume)return;
+ const r=await invoke('preview_sound',soundState.preset);
+ setDeskText($('sound-result'),r?.ok?'':(r?.error||'Прослушивание недоступно: проверьте, не заглушён ли Desk и не звучит ли уведомление.'));
+}
+async function selectSound(id){soundState.preset=id;renderSoundPresets();if(await saveSound()&&soundState.preset===id)await previewSound()}
 $('sound-volume').oninput=e=>$('volume-label').value=e.target.value+'%';
-$('sound-volume').onchange=async()=>{await saveSound();invoke('preview_sound',soundState.preset)};
-$('sound-enabled').onchange=()=>saveSound();
+$('sound-volume').onchange=$('sound-enabled').onchange=$('sound-duration').onchange=saveSound;
+$('sound-preview').onclick=previewSound;
+$('sound-stop').onclick=$('sound-stop-global').onclick=()=>invoke('stop_sound');
+$('sound-use-custom').onclick=()=>selectSound('custom');
+$('sound-file').onclick=async()=>{
+ const b=$('sound-file');b.disabled=true;
+ try{await soundWrites;const r=await invoke('choose_sound_file');if(r?.cancelled)return;
+  if(r&&!r.error){loadSound(r);setDeskText($('sound-result'),'Свой звук выбран')}
+  else setDeskText($('sound-result'),r?.error||'Не удалось загрузить WAV');
+ }finally{b.disabled=false}
+};
 renderSoundPresets();
 $('find-user').onsubmit=async e=>{e.preventDefault();foundAccount=null;selectedResetRequest=null;$('reset-user').hidden=true;$('account-message').textContent='Поиск…';const result=await invoke('find_account',$('account-search').value.trim());if(!result?.user){$('account-message').textContent=result?.error||'Нет ответа';return}chooseAccount(result.user)};
 $('account-search').oninput=()=>{foundAccount=null;selectedResetRequest=null;$('new-password').value='';$('reset-user').hidden=true;$('account-result').textContent=''};

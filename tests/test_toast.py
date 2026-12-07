@@ -24,8 +24,9 @@ class ToastTest(unittest.TestCase):
     def setUp(self):
         Timer.made = []
         self.windows = []
-        def factory(html, x, y, w, h):
+        def factory(html, x, y, w, h, dismiss):
             win = Window(html, x, y)
+            win.dismiss = dismiss
             self.windows.append(win)
             return win
         self.toaster = Toaster(factory, lambda: (1920, 1080), root='.', timer=Timer)
@@ -48,6 +49,18 @@ class ToastTest(unittest.TestCase):
         self.assertTrue(self.windows[0].closed)
         self.toaster.close_all()
         self.assertTrue(all(w.closed for w in self.windows))
+
+    def test_until_ack_has_no_timer_and_closes_only_its_notice(self):
+        ack=[]
+        self.toaster.show('created','ПК 11','',lifetime=0,on_dismiss=lambda:ack.append('first'))
+        self.toaster.show('created','ПК 12','',lifetime=0,on_dismiss=lambda:ack.append('second'))
+        self.assertEqual(Timer.made,[])
+        self.assertIn('Принято',self.windows[0].html)
+        self.windows[0].dismiss()
+        self.windows[0].dismiss()
+        self.assertTrue(self.windows[0].closed)
+        self.assertFalse(self.windows[1].closed)
+        self.assertEqual(ack,['first'])
 
     def test_text_is_escaped(self):
         html = render('attention', '<img src=x onerror=alert(1)>', '<b>', '12:00')

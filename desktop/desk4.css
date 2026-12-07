@@ -387,3 +387,13 @@ button:where(:not(#desk-map *)):active:not(:disabled){transform:scale(.97)}
 
 #panel-owner > [hidden]{display:none!important}
 #panel-owner .owner-gate{padding:16px;margin:0}
+
+/* Desk alerts: readily accessible without making the status bar noisy when idle. */
+.status-chips .silence-alert{background:#a3ff10;color:#101400;border:0;padding:4px 10px;border-radius:6px;cursor:pointer}
+.silence-alert[hidden],.signal-buttons [hidden]{display:none!important}
+.sound-settings .signal-line{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #343438}
+.signal-line small{display:block;color:#a6a6aa;max-width:48ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.signal-buttons{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.signal-buttons [aria-pressed=true]{border-color:#a3ff10;color:#a3ff10}
+.sound-settings .signal-line select{max-width:100%;padding:7px;background:#1a1b1d;color:#fff;border:1px solid #4d4d52;border-radius:5px}
+@media(max-width:650px){.sound-settings .signal-line{align-items:flex-start;flex-direction:column}}
