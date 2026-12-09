@@ -115,6 +115,10 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   await page.evaluate(()=>{
    const api=window.pywebview.api, snapshot=api.snapshot;
    window.ownerMode=false;window.reviewAssignment='';
+   window.aggregateFixture={at:'2026-12-09T12:00:00+03:00',after:{from:'2026-11-13',to:'2026-12-09',new:21,active:105,share:20},before:{from:'2026-10-14',to:'2026-11-13',new:12,active:80,share:15},months:[{month:'2026-10',new:10,active:50,share:20}],partial:false};
+   api.desk_newcomers_state=async()=>{calls.push(['aggregate']);return {summary:window.aggregateFixture}};
+   api.club_stats_state=async()=>{calls.push(['privateStats',window.ownerMode]);return {stats:null}};
+
    api.snapshot=async()=>{const state=await snapshot();state.owner_tools_available=ownerMode;state.hosts.push({host_id:'203',status:'free',availability_state:'free'});
     state.booking_reviews=[{id:'review-1',host_id:'203',status:'review',reason:'Ответ Desk потерялся',starts_at:new Date().toISOString(),assignee:reviewAssignment,history:[]}];return state};
    api.create_manual_booking=async(...args)=>{calls.push(['manual',...args]);return {ok:true,booking_id:'manual-1'}};
@@ -141,7 +145,15 @@ const {chromium}=require('playwright-core'),binary=require('@sparticuz/chromium'
   assert.equal(await page.locator('#panel-owner .owner-gate').isVisible(),true);
   assert.equal(await page.locator('#panel-owner .owner-nav').isHidden(),true);
   assert.equal(await page.locator('#panel-owner .owner-reports').isHidden(),true);
+  const summary=page.locator('#shift-newcomers');
+  await summary.getByText('21',{exact:true}).waitFor();
+  assert.ok(await summary.getByText('20%',{exact:true}).count()===2);
+  assert.equal(await page.evaluate(()=>calls.some(c=>c[0]==='privateStats')),false);
+  await page.evaluate(()=>{aggregateFixture=null});
+  await summary.getByRole('button').click();await summary.getByText(/Сводки пока нет/).waitFor();
   await page.evaluate(()=>{ownerMode=true;return refresh()});
+  assert.equal(await summary.isHidden(),true);
+  assert.equal(await page.evaluate(()=>calls.filter(c=>c[0]==='privateStats'&&c[1]===false).length),0);
   assert.equal(await page.locator('#panel-owner .owner-gate').isHidden(),true);
   assert.equal(await page.locator('#panel-owner .owner-nav').isVisible(),true);
   assert.equal(await page.locator('#panel-owner .owner-reports').isVisible(),true);

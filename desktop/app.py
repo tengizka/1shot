@@ -337,6 +337,11 @@ class App:
     def regulars_state(self):
         if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         return self.regulars.snapshot()
+    def desk_newcomers_state(self):
+        # Read-only, in-process bridge for the installed Desk; do not call owner stats/refresh or publish anything.
+        from .club_stats import desk_newcomer_summary
+        return {'summary': desk_newcomer_summary(self.store.get('club-stats'))}
+
     def club_stats_state(self):
         """«Статистика»: the last collected club statistics (kept on this PC) and whether a new count is running."""
         if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}

@@ -121,10 +121,38 @@
  stock.page.append(pane('stock'));stock.tab.addEventListener('click',()=>{setting('stock').click();pane('stock').hidden=false});
  const reports=node('div',null,'owner-reports');
  for(const el of [document.querySelector('.stats-club-head'),$('stats-message'),$('stats-body')].filter(Boolean))reports.append(el);
+
+ const guestSummary=node('section',null,'surface stat-block');guestSummary.id='shift-newcomers';
+ const heading=node('h3','Новые гости'),stamp=node('p','','note'),summaryBody=node('div');
+ const reload=btn('Обновить сводку',()=>readSummary());guestSummary.append(heading,stamp,reload,summaryBody);
+ let lastRead=0,loadingSummary=false;
+ const shortDate=v=>v?new Date(v+'T12:00:00+03:00').toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short'}):'';
+ async function readSummary(){
+  if(loadingSummary||!current||view!=='owner')return;
+  loadingSummary=true;reload.disabled=true;lastRead=Date.now();
+  try{
+   const r=await invoke('desk_newcomers_state'),st=r?.summary;
+   summaryBody.replaceChildren();stamp.textContent='';
+   if(!st){summaryBody.append(node('p',r?'Сводки пока нет. Desk собирает её автоматически, пока открыт на стойке.':'Не удалось прочитать сводку с этого ПК.','note'));return}
+   if(st.at)stamp.textContent='Данные на '+new Date(st.at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})+' МСК';
+   const table=node('div',null,'stat-table');table.style.setProperty('--cols',4);
+   for(const label of ['Период','Новые','Все гости','Доля новых'])table.append(node('span',label,'head'));
+   const row=(label,x)=>{if(x)for(const v of [label,x.new,x.active??'—',x.share==null?'—':x.share.toLocaleString('ru-RU')+'%'])table.append(node('span',v))};
+   row('С '+shortDate(st.after.from)+' по '+shortDate(st.after.to),st.after);
+   row('До старта: '+shortDate(st.before.from)+' – '+shortDate(st.before.to),st.before);
+   for(const m of [...st.months].reverse()){
+    const label=new Date(m.month+'-01T12:00:00+03:00').toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow',month:'long',year:'numeric'});
+    row(label,m);
+   }
+   summaryBody.append(table,node('p','Новые — гости с первой игровой сессией в доступной истории Gizmo. Доля — от всех уникальных игравших за период. Граница сравнения: 13 ноября, 09:00 МСК. Источник прихода не определяется.','note'));
+   if(st.after.active==null)summaryBody.append(node('p','Полная разбивка появится после следующего пересчёта Desk.','note'));
+   if(st.partial)summaryBody.append(node('p','Gizmo не отдал часть сессий. Цифры предварительные.','note'));
+  }finally{loadingSummary=false;reload.disabled=false}
+ }
  const ownerBar=node('div',null,'owner-nav');
- const ownerGate=node('p','Отчёты и операции доступны только в режиме владельца.','surface note owner-gate');
+ const ownerGate=node('p','Подробные отчёты, экспорт и операции доступны владельцу.','surface note owner-gate');
  ownerGate.setAttribute('role','status');
- owner.page.append(ownerGate,ownerBar,reports);
+ owner.page.append(guestSummary,ownerGate,ownerBar,reports);
  let activeOwnerKey=null;
  const ownerBody=[['reports','Отчёты',reports],['regulars','Постоянники',pane('regulars')],['export','Экспорт',pane('export')],['tests','Тестовые операции',pane('tests')]];
  const ownerTab=(key)=>{
@@ -138,6 +166,8 @@
   const b=btn(title,()=>ownerTab(key));b.dataset.owner=key;ownerBar.append(b);owner.page.append(body)
  }
  function showOwnerAccess(allowed){
+  guestSummary.hidden=allowed;
+  if(!allowed&&view==='owner'&&Date.now()-lastRead>30000)readSummary();
   ownerGate.hidden=allowed;
   ownerBar.hidden=!allowed;
   if(!allowed){
@@ -147,7 +177,7 @@
  }
  owner.tab.classList.add('owner-tab');
  showOwnerAccess(false);
- owner.tab.onclick=()=>{panel('owner');activeOwnerKey=null;showOwnerAccess(current?.owner_tools_available===true)};
+ owner.tab.onclick=()=>{panel('owner');lastRead=0;activeOwnerKey=null;showOwnerAccess(current?.owner_tools_available===true)};
  for(const id of ['regulars','tests','export','stock'])setting(id).hidden=true;
  if(pane('tests'))pane('tests').prepend(node('p','Тестовый час и тестовый заказ создают реальные операции в Gizmo и могут затронуть депозит. Используйте отдельный тестовый аккаунт.', 'note'));
  if(pane('export'))pane('export').prepend(node('p','Выгрузка включает гостей, визиты, продажи и остатки. Получатель: подключённый сервер клуба. Не запускайте выгрузку на общей смене.', 'note'));
