@@ -167,6 +167,7 @@
  }
  function showOwnerAccess(allowed){
   window.updateKudrikReport?.(allowed);
+  window.updateKudrikNotes?.(allowed);
   guestSummary.hidden=allowed;
   if(!allowed&&view==='owner'&&Date.now()-lastRead>30000)readSummary();
   ownerGate.hidden=allowed;

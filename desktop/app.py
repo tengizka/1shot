@@ -86,6 +86,8 @@ class App:
         self.promo_notes=PromoNotes(self.gizmo,self.cloud)
         from .kudrik_report import KudrikReport
         self.kudrik=KudrikReport(self.gizmo,self.cloud,self.store,self.stop.is_set)
+        from .kudrik_note_export import NotesExport
+        self.kudrik_notes=NotesExport(self.gizmo,self.stop.is_set)
         self.registration=RegistrationApproval(self.cloud,self.gizmo,self.store,self.controller.guard)
         self.guest_passwords=GuestPasswords(self.cloud,self.gizmo,self.store,self.controller.guard)
         self.food=Food(self.cloud,self.gizmo,self.store,lambda:{r['host_id']:r['gizmo_host_id'] for r in self.host_rows},rentals=types.SimpleNamespace(add=lambda *a:self._locked(lambda:self.rentals.add(*a))))
@@ -351,6 +353,55 @@ class App:
     def kudrik_send(self,confirmed=False):
         if not getattr(self,'owner_tools_available',False):return {'error':'Отправка доступна в рабочем профиле владельца'}
         return self.kudrik.send(confirmed is True)
+    def kudrik_notes_state(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно на доверенном рабочем ПК'}
+        return self.kudrik_notes.state()
+    def kudrik_notes_prepare(self,from_date,through,include_auto=True):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно на доверенном рабочем ПК'}
+        return self.kudrik_notes.prepare(from_date,through,include_auto)
+    def kudrik_notes_cancel(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно на доверенном рабочем ПК'}
+        return self.kudrik_notes.cancel()
+    def kudrik_notes_clear(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно на доверенном рабочем ПК'}
+        return self.kudrik_notes.clear()
+    def kudrik_notes_page(self,token,page):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно на доверенном рабочем ПК'}
+        return self.kudrik_notes.page(token,page)
+    def kudrik_notes_save(self,token,selected,confirmed=False):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно на доверенном рабочем ПК'}
+        if confirmed is not True:return {'error':'Подтвердите сохранение выбранных заметок'}
+        try:
+            data=self.kudrik_notes.freeze(token,selected)
+        except ValueError as exc:return {'error':str(exc)}
+        try:
+            import webview
+            files=self.window.create_file_dialog(webview.FileDialog.SAVE,directory=str(HOME),save_filename='Gizmo-notes.json',file_types=('JSON (*.json)',))
+            if not files:return {'cancelled':True}
+            target=Path(files if isinstance(files,str) else files[0])
+            if not target.is_absolute() or target.drive.startswith('\\\\'):
+                return {'error':'Выберите обычную папку на этом ПК, не сетевой диск.'}
+            if sys.platform=='win32':
+                import ctypes
+                if ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(str(target.anchor))) not in (2,3):
+                    return {'error':'Выберите папку на локальном диске.'}
+            if not target.suffix:target=target.with_suffix('.json')
+            if target.suffix.lower()!='.json':return {'error':'Выберите имя файла с расширением .json.'}
+            if self.kudrik_notes.state().get('token')!=token:
+                return {'error':'Просмотр обновился. Выберите заметки ещё раз.'}
+            # Exclusive create, even if the native dialog allows overwriting.
+            created=False
+            try:
+                with target.open('xb') as f:
+                    created=True;f.write(data)
+            except BaseException:
+                if created:
+                    try:target.unlink()
+                    except OSError:pass
+                raise
+            return {'ok':True,'count':len(selected)}
+        except FileExistsError:return {'error':'Файл уже есть. Сохраните под новым именем.'}
+        except (OSError,ValueError,TypeError,AttributeError):return {'error':'Не удалось сохранить файл. Выберите другую локальную папку.'}
     def desk_newcomers_state(self):
         # Read-only, in-process bridge for the installed Desk; do not call owner stats/refresh or publish anything.
         from .club_stats import desk_newcomer_summary
