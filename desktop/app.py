@@ -84,6 +84,8 @@ class App:
         self.recent=RecentPayers(self.gizmo,self.accounts.directory)
         self.regulars=Regulars(self.gizmo,self.cloud)
         self.promo_notes=PromoNotes(self.gizmo,self.cloud)
+        from .kudrik_report import KudrikReport
+        self.kudrik=KudrikReport(self.gizmo,self.cloud,self.store,self.stop.is_set)
         self.registration=RegistrationApproval(self.cloud,self.gizmo,self.store,self.controller.guard)
         self.guest_passwords=GuestPasswords(self.cloud,self.gizmo,self.store,self.controller.guard)
         self.food=Food(self.cloud,self.gizmo,self.store,lambda:{r['host_id']:r['gizmo_host_id'] for r in self.host_rows},rentals=types.SimpleNamespace(add=lambda *a:self._locked(lambda:self.rentals.add(*a))))
@@ -337,6 +339,18 @@ class App:
     def regulars_state(self):
         if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         return self.regulars.snapshot()
+    def kudrik_state(self):
+        # Only the allowlisted aggregate goes over the UI bridge, never the source notes.
+        return dict(self.kudrik.snapshot(),owner=getattr(self,'owner_tools_available',False) is True)
+    def kudrik_prepare(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Сбор доступен в рабочем профиле владельца'}
+        return self.kudrik.prepare()
+    def kudrik_cancel(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
+        return self.kudrik.cancel()
+    def kudrik_send(self,confirmed=False):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Отправка доступна в рабочем профиле владельца'}
+        return self.kudrik.send(confirmed is True)
     def desk_newcomers_state(self):
         # Read-only, in-process bridge for the installed Desk; do not call owner stats/refresh or publish anything.
         from .club_stats import desk_newcomer_summary

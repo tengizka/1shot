@@ -43,6 +43,7 @@ jobs:
           node tests/registration-offline-browser.cjs
           node tests/desk-stability-browser.cjs
           node tests/desk-browser.cjs
+          node tests/kudrik-browser.cjs
           node tests/admin-tools-browser.cjs
           node tests/desk-availability-browser.cjs
           node tests/desk-registration-browser.cjs
@@ -65,7 +66,7 @@ jobs:
       - name: Test account safety and shutdown
         run: python -m unittest discover -s tests -p test_desk_accounts.py
       - name: Test one-shot notifications, sounds and rentals
-        run: python -m unittest tests.test_notifications tests.test_rentals tests.test_club_stats tests.test_tbank tests.test_recent tests.test_club_controller tests.test_promo_notes
+        run: python -m unittest tests.test_notifications tests.test_rentals tests.test_club_stats tests.test_tbank tests.test_recent tests.test_club_controller tests.test_promo_notes tests.test_kudrik_report tests.test_kudrik_tariffs
       - name: Test economical polling and cache safety
         run: python -m unittest discover -s tests -p test_economy.py
       - name: Test staff directory and password boundaries
@@ -150,12 +151,12 @@ jobs:
           retention-days: 30
           if-no-files-found: error
   release:
-    # Authorized 5.0.5 in-app update; ordinary pushes do not publish.
+    # Authorized 5.0.6 in-app update; ordinary pushes do not publish.
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.publish) ||
       (github.event_name == 'push' &&
        github.ref == 'refs/heads/codex/desk-booking-fixes-20261204' &&
-       github.event.head_commit.message == 'Publish Desk 5.0.5 newcomer summary')
+       github.event.head_commit.message == 'Publish Desk 5.0.6 club analytics')
     needs: [browser-regression, build]
     runs-on: ubuntu-latest
     permissions:
@@ -171,7 +172,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(python3 -c "from desktop.version import VERSION; print(VERSION)")
-          if [[ "$GITHUB_EVENT_NAME" == push && "$VERSION" != 5.0.5 ]]; then echo "Unexpected release version"; exit 1; fi
+          if [[ "$GITHUB_EVENT_NAME" == push && "$VERSION" != 5.0.6 ]]; then echo "Unexpected release version"; exit 1; fi
           TAG="desk-v$VERSION"
           TITLE="1SHOT Desk $VERSION"
           NOTES="Установщик 1SHOT Desk $VERSION. Обновление на стойке: Настройки → Обновление."

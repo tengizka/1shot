@@ -166,6 +166,7 @@
   const b=btn(title,()=>ownerTab(key));b.dataset.owner=key;ownerBar.append(b);owner.page.append(body)
  }
  function showOwnerAccess(allowed){
+  window.updateKudrikReport?.(allowed);
   guestSummary.hidden=allowed;
   if(!allowed&&view==='owner'&&Date.now()-lastRead>30000)readSummary();
   ownerGate.hidden=allowed;

@@ -1,0 +1,16 @@
+#panel-owner .kr-report{min-width:0;margin:0 0 16px;display:grid;gap:12px;border:1px solid var(--line);overflow-wrap:anywhere}
+.kr-heading,.kr-actions,.kr-filter{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.kr-heading{justify-content:space-between;align-items:flex-start}
+.kr-heading h3{margin:4px 0;font-size:20px}.kr-kicker{color:var(--lime);font:700 10px var(--read);letter-spacing:.12em}
+.kr-actions button{white-space:normal}.kr-actions .kr-primary{background:var(--lime);color:#101409}.kr-actions .kr-primary:hover:not(:disabled){background:#b9ff64}
+.kr-results{display:grid;gap:12px;min-width:0}.kr-status,.kr-receipt{margin:0;color:var(--ink)}.kr-receipt{color:var(--lime)}.kr-status:empty{display:none}
+.kr-filter select{max-width:100%;padding:7px 10px;background:var(--surface-2);border:1px solid #444;color:var(--ink)}
+.kr-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:7px}
+.kr-card{background:var(--surface-2);border-radius:var(--r-s);padding:11px 12px;display:grid;align-content:space-between;gap:8px;min-height:74px}.kr-card small{color:var(--ink-2)}.kr-card strong{font:700 20px var(--read)}.kr-unknown strong{font:600 14px var(--read);color:var(--ink-2)}
+.kr-detail{border-top:1px solid var(--line);padding-top:10px;min-width:0}.kr-detail summary{font-weight:700;cursor:pointer}.kr-detail h4{margin:12px 0 5px}
+.kr-table{width:100%;border-collapse:collapse;table-layout:fixed}.kr-table th,.kr-table td{text-align:right;font-size:13px;border-bottom:1px solid var(--line);padding:5px 4px;overflow-wrap:anywhere}.kr-table th:first-child{text-align:left;width:48%}
+.kr-coverage{display:grid;gap:3px;margin-top:12px;color:var(--ink-2);font-size:12px}.kr-coverage p{margin:0}
+.kr-section{min-width:0;padding:12px 0 0;border-top:1px solid var(--line);display:grid;gap:7px}.kr-section h4{margin:0;font:700 15px var(--read)}
+.kr-section .kr-table th:first-child{width:26%}.kr-table .kr-expand{width:100%;text-align:left;background:transparent;color:var(--lime);padding:4px 0;white-space:normal;line-height:1.25}
+.kr-expand:after{content:' ▸'}.kr-expand[aria-expanded=true]:after{content:' ▾'}.kr-pkg-details{display:grid;grid-template-columns: minmax(0,1.3fr) minmax(0,1fr);gap:3px 8px;text-align:left;background:var(--surface-2);padding:9px;margin:2px 0}.kr-pkg-details dd{margin:0;text-align:right}
+.kr-section .kr-table td[colspan]{text-align:left}.kr-table thead th{color:var(--ink-2);line-height:1.25}
