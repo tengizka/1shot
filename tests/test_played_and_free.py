@@ -41,6 +41,7 @@ class FreeAtTests(unittest.TestCase):
    clock.return_value=1005
    rows={row['host_id']:row for row in bridge.collect_hosts()}
    self.assertEqual(rows['13']['status'],'busy')
+   self.assertEqual(rows['13']['availability_state'],'restarting')
    self.assertNotIn('free_at',rows['13'])
    self.assertEqual(rows['14']['status'],'free')
    bridge=LegacyBridge(gizmo,None,store)
@@ -48,6 +49,20 @@ class FreeAtTests(unittest.TestCase):
    self.assertEqual(bridge.collect_hosts()[0]['status'],'busy')
    clock.return_value=1305
    self.assertEqual(bridge.collect_hosts()[0]['status'],'free')
+
+ def test_elapsed_restart_never_overrides_unavailable_and_stale_sample(self):
+  gizmo=Gizmo(None)
+  bridge=LegacyBridge(gizmo,None,None)
+  with patch('desktop.services.time.time',return_value=1000):
+   bridge.collect_hosts()
+   gizmo.sessions=lambda:[]
+   self.assertEqual(bridge.collect_hosts()[0]['availability_state'],'restarting')
+  gizmo.hosts=lambda:[{'id':5,'number':13,'state':None}]
+  with patch('desktop.services.time.time',return_value=1310):
+   self.assertEqual(bridge.collect_hosts()[0]['availability_state'],'unavailable')
+  with patch('desktop.services.time.monotonic',side_effect=[0,13]):
+   with self.assertRaisesRegex(RuntimeError,'слишком долго'):
+    bridge.collect_hosts()
 
 class ClubStats:
  def __init__(self):self.calls=[]

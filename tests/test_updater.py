@@ -62,6 +62,16 @@ class UpdaterTest(unittest.TestCase):
         state = u.check()
         self.assertEqual((state['phase'], state['latest']), ('available', '3.0.1'))
 
+    def test_v5_background_prefers_verified_stable_release_and_is_single_flight(self):
+        h = Http([release('desk-v6.0.0-beta'), dict(release('desk-v6.0.0'), prerelease=True), release('desk-v5.0.0')])
+        u = self.make(h, current='4.2.14')
+        self.assertEqual(u.check()['latest'], '5.0.0')
+        self.assertEqual(u.download()['phase'], 'ready')
+        calls = list(h.calls)
+        self.assertEqual(u.check()['phase'], 'ready')
+        self.assertEqual(u.download()['phase'], 'ready')
+        self.assertEqual(h.calls, calls)
+
     def test_latest_and_offline(self):
         self.assertEqual(self.make(Http([release('desk-v3.0.0')])).check()['phase'], 'latest')
         state = self.make(Http([], fail=True)).check()

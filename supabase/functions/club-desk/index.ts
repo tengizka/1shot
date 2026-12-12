@@ -16,6 +16,14 @@ Deno.serve(async req=>{
   }
   const {data:worker,error}=await client.from('club_worker').select('*').eq('worker_id',b.worker_id).gt('lease_until',new Date().toISOString()).single();
   if(error||!worker)return json({error:'lease_expired'},409);
+  if(b.action==='booking_review'){
+   if(!['list','inspect','assign','evidence','resolve'].includes(b.operation)||
+      b.operation!=='list'&&(typeof b.id!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(b.id)))
+    return json({error:'invalid_review_request'},400);
+   const {data,error}=await client.rpc('club_booking_review',{
+    p_worker:b.worker_id,p_id:b.operation==='list'?null:b.id,p_action:b.operation,p_data:b.data||{}});
+   if(error)throw error;return json(data);
+  }
   if(b.action==='native_bookings'){
    const {data,error}=await client.rpc('club_native_worker',{p_worker:b.worker_id,p_action:b.operation,p_data:b.data||{}});
    if(error)throw error;

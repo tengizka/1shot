@@ -113,3 +113,56 @@ class NewcomersTests(unittest.TestCase):
         self.assertEqual((a['new'], a['solo'], a['pair'], a['group']), (6, 1, 2, 3))
         self.assertEqual(a['with_new_pct'], 83)
         self.assertEqual(r['before_30']['new'], 1)
+
+        self.assertEqual(a['active'], 7)
+        self.assertEqual(r['monthly'], [{'month': '2026-10', 'new': 1, 'active': 1},
+                                         {'month': '2026-11', 'new': 6, 'active': 7}])
+
+
+class ShiftNewcomerSummaryTests(unittest.TestCase):
+    def test_local_bridge_returns_only_aggregate_fields_and_leaves_owner_guards_intact(self):
+        from desktop.app import App
+        from unittest.mock import Mock
+        app = object.__new__(App)
+        window = {'new': 2, 'active': 4, 'from': '2026-11-13', 'to': '2026-12-09',
+                  'discard': 'PRIVATE', 'rows': [{'id': 1234}]}
+        app.store = Mock()
+        app.store.get.return_value = {'at': '2026-12-09T01:00:00+03:00', 'newcomers': {
+            'after': window, 'before_30': window, 'monthly': [dict(window, month='2026-11')],
+            'guest_names': 'PRIVATE'}, 'local': 'PRIVATE', 'guests': [{'id': 1234}], 'errors': ['сессии PRIVATE']}
+        for owner in (False, True):
+            app.owner_tools_available = owner
+            r = app.desk_newcomers_state()['summary']
+            self.assertEqual(set(r), {'at', 'after', 'before', 'months', 'partial'})
+            self.assertEqual(r['after'], {'new': 2, 'active': 4, 'share': 50.0,
+                                           'from': '2026-11-13', 'to': '2026-12-09'})
+            self.assertEqual(r['months'], [{'new': 2, 'active': 4, 'share': 50.0, 'month': '2026-11'}])
+            self.assertTrue(r['partial'])
+            self.assertNotIn('PRIVATE', str(r))
+            self.assertNotIn('1234', str(r))
+            if not owner:
+                for method in (app.club_stats_state, app.refresh_club_stats, app.start_data_export, app.regulars_state):
+                    self.assertIn('error', method())
+        self.assertEqual(app.store.get.call_count, 2)
+        app.store.set.assert_not_called()
+
+    def test_legacy_empty_cache_and_zero_denominator(self):
+        from desktop.club_stats import desk_newcomer_summary
+        self.assertIsNone(desk_newcomer_summary(None))
+        self.assertIsNone(desk_newcomer_summary({'newcomers': None}))
+        self.assertIsNone(desk_newcomer_summary({'newcomers': {'after': {'new': True}}}))
+        r = desk_newcomer_summary({'newcomers': {'after': {'new': 1}, 'before_30': {'new': 0, 'active': 0}}})
+        self.assertIsNone(r['after']['share'])
+        self.assertIsNone(r['before']['share'])
+        self.assertEqual(r['months'], [])
+
+    def test_boundary_counts_unique_players_not_sessions_or_new_registrations(self):
+        from desktop.club_stats import newcomers, desk_newcomer_summary
+        at = lambda uid, minute: {'userId': uid, 'startTime': minute, 'hostNumber': '1'}
+        sessions = [at(1, '2026-11-13T08:59:59'), at(2, '2026-11-13T09:00:00'),
+                    at(1, '2026-11-13T09:15:00'), at(2, '2026-11-13T10:15:00'),
+                    dict(at(3, '2026-11-13T10:30:00'), userIsGuest=True)]
+        r = desk_newcomer_summary({'newcomers': newcomers(sessions, {1:{},2:{},3:{}},
+                                   datetime(2026, 11, 14, tzinfo=MSK))})
+        self.assertEqual((r['after']['new'], r['after']['active'], r['after']['share']), (1, 2, 50.0))
+        self.assertEqual((r['before']['new'], r['before']['active']), (1, 1))

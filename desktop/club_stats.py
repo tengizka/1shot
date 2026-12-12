@@ -122,6 +122,7 @@ def newcomers(sessions, users, now, ad=AD_START):
     base_from = max(launch + timedelta(days=45), ad - timedelta(days=120))   # skip the launch weeks when everyone looked new
 
     def window(a, b):
+        active = len({r[0] for r in rows if a <= r[1] < b})
         part = [g for g in guests if a <= g['at'] < b]
         days = max((min(b, now) - a).total_seconds() / 86400, 1 / 24)
         n = len(part)
@@ -130,10 +131,14 @@ def newcomers(sessions, users, now, ad=AD_START):
         pair = sum(1 for g in part if g['size'] == 2)
         group = n - solo - pair
         return {'from': a.date().isoformat(), 'to': (min(b, now) - timedelta(seconds=1)).date().isoformat(), 'days': round(days, 1),
-                'new': n, 'per_day': round(n / days, 1), 'solo': solo, 'pair': pair, 'group': group,
+                'active': active, 'new': n, 'per_day': round(n / days, 1), 'solo': solo, 'pair': pair, 'group': group,
                 'solo_pct': share(solo), 'pair_pct': share(pair), 'group_pct': share(group),
                 'with_new_pct': share(sum(1 for g in part if g['with_new'])), 'back_pct': share(sum(1 for g in part if g['back']))}
 
+    active_by_month = defaultdict(set)
+    for uid, start, *_ in rows:
+        active_by_month[month_key(start)].add(uid)
+    new_by_month = Counter(month_key(g['at']) for g in guests)
     weeks = Counter()
     for g in guests:
         weeks[(g['at'] - timedelta(days=g['at'].weekday())).date().isoformat()] += 1
@@ -142,6 +147,7 @@ def newcomers(sessions, users, now, ad=AD_START):
             'after': window(ad, now + timedelta(seconds=1)),
             'before_30': window(ad - timedelta(days=30), ad),
             'before_all': window(base_from, ad),
+            'monthly': [{'month': m, 'new': new_by_month[m], 'active': len(active_by_month[m])} for m in sorted(active_by_month)],
             'weeks': [{'week': w, 'new': n} for w, n in sorted(weeks.items())],
             'days': [{'day': d, 'new': n} for d, n in sorted(days.items())]}
 
@@ -406,6 +412,41 @@ def compute(raw):
         'anonymous_sessions': anonymous, 'errors': raw['errors'], 'local': local,
     }
 
+
+
+def desk_newcomer_summary(report):
+    """Allowlisted local read model. Never return guest rows, notes, sales, or raw errors."""
+    report = report if isinstance(report, dict) else {}
+    fresh = report.get('newcomers')
+    if not isinstance(fresh, dict):
+        return None
+    def counts(row):
+        if not isinstance(row, dict) or type(row.get('new')) is not int or row['new'] < 0:
+            return None
+        active = row.get('active')
+        active = active if type(active) is int and active >= row['new'] else None
+        return {'new': row['new'], 'active': active,
+                'share': round(100 * row['new'] / active, 1) if active else None}
+    def period(key):
+        row = fresh.get(key)
+        result = counts(row)
+        if result is None:
+            return None
+        for field in ('from', 'to'):
+            date = _date(row.get(field))
+            result[field] = date.date().isoformat() if date else None
+        return result
+    after, before = period('after'), period('before_30')
+    if after is None or before is None:
+        return None
+    months = []
+    for row in (fresh.get('monthly') or [])[-12:]:
+        result = counts(row)
+        if result is not None and re.fullmatch(r'[0-9]{4}-(?:0[1-9]|1[0-2])', str(row.get('month', ''))):
+            months.append(dict(result, month=row['month']))
+    at = _date(report.get('at'))
+    return {'at': at.isoformat() if at else None, 'after': after, 'before': before, 'months': months,
+            'partial': any(isinstance(e, str) and e.startswith('сессии ') for e in report.get('errors', []) or [])}
 
 def public(result):
     """What goes to the server: everything except nicknames (since 3.16 a nickname is the guest's phone number).

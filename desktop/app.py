@@ -64,9 +64,14 @@ class App:
             from .native_bookings import NativeBookings
             try:
                 self.native_bookings=NativeBookings(self.gizmo,self.cloud,self.bridge,
-                    int(active_status or ''),int(duration_unit or ''))
+                    int(active_status or ''),int(duration_unit or ''),
+                    release_on_arrival=(os.getenv('GIZMO_GUEST_LOCK_PILOT_PC','').strip()=='104' and
+                        os.getenv('GIZMO_RELEASE_SEAT_ON_ARRIVAL','false').strip().lower()=='true'), arrival_pilot_pc='104')
             except ValueError:
                 self.native_config_error='Проверьте статус и единицы длительности броней Gizmo в настройках Desk'
+        from .booking_reviews import BookingReviews
+        self.booking_reviews=BookingReviews(self.cloud,self.native_bookings)
+        self.owner_tools_available=os.getenv('DESK_OWNER_TOOLS','').strip().lower()=='true'
         self.stop=threading.Event();self.kick=threading.Event();self.queues=[];self.lock=threading.RLock();self.operations=threading.RLock();self.exit_prompt=threading.Lock()
         self.controller.stopping=self.stop.is_set
         self.controller.restarting=lambda host_id:host_id!='1' and host_id in self.bridge.players_and_restarting()[1]
@@ -79,6 +84,10 @@ class App:
         self.recent=RecentPayers(self.gizmo,self.accounts.directory)
         self.regulars=Regulars(self.gizmo,self.cloud)
         self.promo_notes=PromoNotes(self.gizmo,self.cloud)
+        from .kudrik_report import KudrikReport
+        self.kudrik=KudrikReport(self.gizmo,self.cloud,self.store,self.stop.is_set)
+        from .kudrik_note_export import NotesExport
+        self.kudrik_notes=NotesExport(self.gizmo,self.stop.is_set)
         self.registration=RegistrationApproval(self.cloud,self.gizmo,self.store,self.controller.guard)
         self.guest_passwords=GuestPasswords(self.cloud,self.gizmo,self.store,self.controller.guard)
         self.food=Food(self.cloud,self.gizmo,self.store,lambda:{r['host_id']:r['gizmo_host_id'] for r in self.host_rows},rentals=types.SimpleNamespace(add=lambda *a:self._locked(lambda:self.rentals.add(*a))))
@@ -93,14 +102,28 @@ class App:
         self.tests=TestAccounts(self.cloud,self.gizmo)
         self.rows=[];self.alerts={};self.notified_cursor=0;self.muted_until=0;self.window=None;self.tray=None;self.exiting=False
         self.toaster=None;self.updater=Updater(HOME,VERSION)
-    def alarm(self,kind=None):self.sound.play(kind)
+    def alarm(self,kind=None):
+        if not self.exiting and time.time() >= self.muted_until:
+            return self.sound.play(kind)
+    def stop_sound(self):
+        self.sound.stop()
+        return True
+    def choose_sound_file(self):
+        import webview
+        try:
+            paths=self.window.create_file_dialog(webview.FileDialog.OPEN,allow_multiple=False,file_types=('WAV (*.wav)',))
+            return self.sound.import_wav(paths[0]) if paths else {'cancelled':True}
+        except (ValueError,OSError) as exc:return {'error':str(exc)[:160]}
     def sound_settings(self,settings):return self.sound.configure(settings)
-    def toast(self,kind,title,text):
+    def toast(self,kind,title,text,sound_token=None):
         # One-shot on-screen notice in the 1SHOT style; the tray balloon is only a fallback.
         from datetime import datetime,timezone,timedelta
         stamp=(datetime.now(timezone.utc)+timedelta(hours=3)).strftime('%H:%M')+' МСК'
         try:
-            if getattr(self,'toaster',None):self.toaster.show(kind,title,text,stamp);return
+            if getattr(self,'toaster',None):
+                self.toaster.show(kind,title,text,stamp,lifetime=self.sound.settings['duration'] if kind!='update' else 30,
+                                  on_dismiss=(lambda:self.sound.stop(sound_token)) if sound_token is not None else None)
+                return
         except Exception:pass
         if getattr(self,'tray',None):
             try:self.tray.notify(text[:200],title[:60])
@@ -109,11 +132,13 @@ class App:
         if self.stop.wait(30):return
         while True:
             try:
-                if self.updater.snapshot()['phase'] in ('downloading','ready','installing'):raise StopIteration
+                if self.updater.snapshot()['phase'] in ('downloading','installing'):raise StopIteration
                 state=self.updater.check()
-                if state.get('phase')=='available' and self.store.get('update.notified')!=state.get('latest'):
+                if state.get('phase')=='available':
+                    state=self.updater.download()  # Background verification; never restart the desk automatically.
+                if state.get('phase')=='ready' and self.store.get('update.notified')!=state.get('latest'):
                     self.store.set('update.notified',state.get('latest'))
-                    self.toast('update','Версия '+str(state.get('latest')),'Настройки → Обновление')
+                    self.toast('update','Версия '+str(state.get('latest'))+' готова','Настройки → Обновление → Установить')
             except (Exception,StopIteration):pass
             if self.stop.wait(6*3600):return
     def host_info(self,host):
@@ -143,10 +168,12 @@ class App:
             return {'ok':True}
         except Exception as error:return {'error':str(error)[:160] or 'Gizmo не подтвердил блокировку'}
     def test_accounts(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         try:return {'ok':True,'accounts':self.tests.list()}
         except Exception as error:return {'error':str(error)[:160] or 'Не удалось получить список'}
     def test_order(self,username):
         """«Тестовый заказ»: the cheapest item for this guest, from the owner's account, paid from the deposit."""
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         try:
             from .test_order import place
             from .services import money_gizmo
@@ -154,11 +181,13 @@ class App:
         except Exception as error:return {'error':str(error)[:200] or 'Не удалось сделать тестовый заказ'}
     def test_free_hour(self,username):
         """«Тестовый бесплатный час»: the registration free hour for one account by nickname, every step reported."""
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         try:
             from .promo import test_hour
             with self.operations:return test_hour(self.gizmo,username)
         except Exception as error:return {'ok':False,'steps':[str(error)[:200] or 'Не получилось']}
     def delete_test_account(self,uid):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         try:
             with self.operations:return self.tests.delete(uid)
         except Exception as error:return {'error':str(error)[:160] or 'Не удалось удалить аккаунт'}
@@ -196,14 +225,15 @@ class App:
             return {'ok':True}
         except Exception:return {'error':'Не удалось скопировать'}
     def preview_sound(self,preset):
-        try:self.sound.play_preset(preset);return {'ok':True}
+        try:return {'ok':time.time()>=self.muted_until and self.sound.play_preset(preset) is not None}
         except ValueError as error:return {'error':str(error)}
+        except (RuntimeError,OSError):return {'error':'Не удалось воспроизвести сигнал. Проверьте устройство вывода Windows.'}
     def check_update(self):
         try:return self.updater.check()
         except Exception:return {'phase':'error','error':'Не удалось проверить обновления'}
     def download_update(self):
         state=self.updater.snapshot()
-        if state['phase']=='downloading':return state
+        if state['phase'] in ('checking','downloading','ready','installing'):return state
         threading.Thread(target=self.updater.download,daemon=True).start()
         return dict(state,phase='downloading',progress=0)
     def install_update(self):
@@ -224,6 +254,11 @@ class App:
         try:
             with self.operations:
                 self.renew_account_lease()
+                from .manual_native_bookings import ManualNativeBookings
+                manual = ManualNativeBookings(self.native_bookings, self.store, self.controller.guard)
+                result = manual.cancel(gizmo_id, str(host_id), starts_at, ends_at)
+                if result is not None:
+                    return self.now(result)
                 return self.native_bookings.server("desk_cancel", gizmo_id=gizmo_id, host_id=host_id,
                                                    starts_at=starts_at, ends_at=ends_at)
         except Exception:
@@ -287,9 +322,11 @@ class App:
         try:return {'user':self.accounts.directory.get(int(id),fresh=True)}
         except Exception:return {'error':'Аккаунт недоступен. Повторите поиск'}
     def start_data_export(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         return self.data_export.start()
 
     def data_export_state(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         return self.data_export.snapshot()
 
     def product_stock(self):
@@ -299,21 +336,93 @@ class App:
             return {'error': str(error)[:160] or 'Не удалось загрузить остатки'}
 
     def start_regulars(self,minimum_visits,minimum_spend):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         return self.regulars.start(minimum_visits,minimum_spend)
     def regulars_state(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         return self.regulars.snapshot()
+    def kudrik_state(self):
+        # Only the allowlisted aggregate goes over the UI bridge, never the source notes.
+        return dict(self.kudrik.snapshot(),owner=getattr(self,'owner_tools_available',False) is True)
+    def kudrik_prepare(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Сбор доступен в рабочем профиле владельца'}
+        return self.kudrik.prepare()
+    def kudrik_cancel(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
+        return self.kudrik.cancel()
+    def kudrik_send(self,confirmed=False):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Отправка доступна в рабочем профиле владельца'}
+        return self.kudrik.send(confirmed is True)
+    def kudrik_notes_state(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно на доверенном рабочем ПК'}
+        return self.kudrik_notes.state()
+    def kudrik_notes_prepare(self,from_date,through,include_auto=True):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно на доверенном рабочем ПК'}
+        return self.kudrik_notes.prepare(from_date,through,include_auto)
+    def kudrik_notes_cancel(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно на доверенном рабочем ПК'}
+        return self.kudrik_notes.cancel()
+    def kudrik_notes_clear(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно на доверенном рабочем ПК'}
+        return self.kudrik_notes.clear()
+    def kudrik_notes_page(self,token,page):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно на доверенном рабочем ПК'}
+        return self.kudrik_notes.page(token,page)
+    def kudrik_notes_save(self,token,selected,confirmed=False):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно на доверенном рабочем ПК'}
+        if confirmed is not True:return {'error':'Подтвердите сохранение выбранных заметок'}
+        try:
+            data=self.kudrik_notes.freeze(token,selected)
+        except ValueError as exc:return {'error':str(exc)}
+        try:
+            import webview
+            files=self.window.create_file_dialog(webview.FileDialog.SAVE,directory=str(HOME),save_filename='Gizmo-notes.json',file_types=('JSON (*.json)',))
+            if not files:return {'cancelled':True}
+            target=Path(files if isinstance(files,str) else files[0])
+            if not target.is_absolute() or target.drive.startswith('\\\\'):
+                return {'error':'Выберите обычную папку на этом ПК, не сетевой диск.'}
+            if sys.platform=='win32':
+                import ctypes
+                if ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(str(target.anchor))) not in (2,3):
+                    return {'error':'Выберите папку на локальном диске.'}
+            if not target.suffix:target=target.with_suffix('.json')
+            if target.suffix.lower()!='.json':return {'error':'Выберите имя файла с расширением .json.'}
+            if self.kudrik_notes.state().get('token')!=token:
+                return {'error':'Просмотр обновился. Выберите заметки ещё раз.'}
+            # Exclusive create, even if the native dialog allows overwriting.
+            created=False
+            try:
+                with target.open('xb') as f:
+                    created=True;f.write(data)
+            except BaseException:
+                if created:
+                    try:target.unlink()
+                    except OSError:pass
+                raise
+            return {'ok':True,'count':len(selected)}
+        except FileExistsError:return {'error':'Файл уже есть. Сохраните под новым именем.'}
+        except (OSError,ValueError,TypeError,AttributeError):return {'error':'Не удалось сохранить файл. Выберите другую локальную папку.'}
+    def desk_newcomers_state(self):
+        # Read-only, in-process bridge for the installed Desk; do not call owner stats/refresh or publish anything.
+        from .club_stats import desk_newcomer_summary
+        return {'summary': desk_newcomer_summary(self.store.get('club-stats'))}
+
     def club_stats_state(self):
         """«Статистика»: the last collected club statistics (kept on this PC) and whether a new count is running."""
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         return self.club_stats.snapshot()
     def promo_notes_start(self,word):
         """«Акции»: count the guests whose Gizmo note mentions the promo word (e.g. «горилл»)."""
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         try:return self.promo_notes.start(word)
         except Exception as error:return {'error':str(error)}
     def promo_notes_day(self,hours=24):
         """«Акции → Все заметки за сутки»: every Gizmo note of the last hours, the gorilla and 600 ones marked."""
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         try:return self.promo_notes.start_day(hours)
         except Exception as error:return {'error':str(error)}
     def promo_notes_state(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         return self.promo_notes.snapshot()
     def recent_payers(self):
         """«Недавно пополнялись»: up to 3 guests who paid in Gizmo lately and are not playing yet."""
@@ -332,6 +441,7 @@ class App:
         try:return self.tbank.close(shift_id,confirmed)
         except Exception:return {'error':'Не удалось закрыть смену счётчика'}
     def refresh_club_stats(self):
+        if not getattr(self,'owner_tools_available',False):return {'error':'Доступно в рабочем профиле владельца'}
         return self.club_stats.refresh()
     def notes(self):
         return {'notes':self.store.get('desk-notes',[])}
@@ -359,21 +469,49 @@ class App:
             uid=int(id)
             return profile(self.gizmo,self.accounts.directory,uid,self.accounts.statistics(uid),self.rentals.history(),self.registration.history())
         except Exception:return {'error':'Аккаунт недоступен. Проверьте связь с Gizmo'}
-    def create_group_booking(self,hosts,starts_at,guest_name,request_ids):
-        """Several PCs at once for one guest name: one lease renewal, the PCs sent side by side, one result."""
+    def _create_reception_booking(self,host,starts_at,guest_name,request_id,ends_at=None,gizmo_user_id=None,contact_phone=None):
+        if self.native_bookings and self.native_bookings.server("mode").get("enabled") is True:
+            from .manual_native_bookings import ManualNativeBookings
+            return ManualNativeBookings(self.native_bookings,self.store,self.controller.guard).create(
+                host,starts_at,guest_name,request_id,ends_at,gizmo_user_id,contact_phone)
+        # Keep the older workflow only when the server still uses it. Its 409 is a lockout,
+        # not permission to bypass the native calendar if Gizmo is poorly configured.
         try:
-            if not isinstance(hosts,list) or not 1<=len(hosts)<=40 or not isinstance(request_ids,dict):raise ValueError('Некорректный выбор ПК')
+            return self.cloud.desk('admin_booking',mode='reserve',host_id=host,starts_at=starts_at,
+                                   guest_name=str(guest_name or '')[:60],request_id=request_id)
+        except Exception as error:
+            if 'Брони оформляются в Gizmo' in str(error):
+                return {'ok':False,'error':'Desk не подключён к расписанию Gizmo. Проверьте настройки Desk; бронь не создана'}
+            raise
+
+    def create_group_booking(self,hosts,starts_at,guest_name,request_ids,ends_at=None,gizmo_user_id=None,contact_phone=None):
+        """One confirmed or unresolved result per seat; known successes cannot be replayed."""
+        try:
+            if not isinstance(hosts,list) or not 1<=len(hosts)<=30 or not isinstance(request_ids,dict):
+                raise ValueError('Некорректный выбор ПК')
             hosts=[str(h) for h in hosts]
+            ids=[request_ids.get(h) for h in hosts]
+            if len(set(hosts))!=len(hosts) or not all(isinstance(x,str) for x in ids) or len(set(ids))!=len(ids):
+                raise ValueError('Дубли ПК или номера заявки')
+            failed=[];succeeded=[]
             with self.operations:
-                self.renew_account_lease()
-                def one(h):
-                    try:return h,self.cloud.desk('admin_booking',mode='reserve',host_id=h,starts_at=starts_at,guest_name=guest_name,request_id=request_ids.get(h)),None
-                    except Exception as error:return h,None,str(error).rsplit(': ',1)[-1]
-                with ThreadPoolExecutor(max_workers=6) as pool:results=list(pool.map(one,hosts))
-            self.kick.set()
-            failed=[{'host':h,'error':e or (r or {}).get('error') or 'нет ответа'} for h,r,e in results if e or not (r or {}).get('ok')]
-            return {'ok':not failed,'created':len(hosts)-len(failed),'failed':failed}
-        except Exception as error:return {'error':str(error)}
+                for i,h in enumerate(hosts):
+                    try:
+                        self.renew_account_lease()
+                        # Extra seats are contact-only, not multiple reservations of the same Gizmo account.
+                        result=self._create_reception_booking(h,starts_at,guest_name,ids[i],ends_at,
+                            gizmo_user_id if i==0 else None,contact_phone)
+                        if result.get('ok'):
+                            succeeded.append(h)
+                        else:
+                            failed.append({'host':h,'error':result.get('error') or 'Результат не подтверждён'})
+                    except (ApiError,ValueError) as error:
+                        failed.append({'host':h,'error':str(error)[:200]})
+                    except Exception:
+                        failed.append({'host':h,'error':'Результат не подтверждён. Проверьте в Gizmo Manager'})
+            return self.now({'ok':not failed,'created':len(succeeded),'succeeded':succeeded,'failed':failed})
+        except (ApiError,ValueError) as error:return {'ok':False,'error':str(error)[:200]}
+        except Exception:return {'ok':False,'error':'Связь с Gizmo не подтверждена'}
     def guest_arrived(self,id):
         """«Гость пришёл» on an admin booking (made by phone): the booking ends and Desk unlocks the PC."""
         try:
@@ -408,12 +546,14 @@ class App:
             r=self.lock_host(h,locked)
             if not (r or {}).get('ok'):failed.append(str(h))
         return {'ok':not failed,'failed':failed}
-    def create_manual_booking(self,host,starts_at,guest_name,request_id):
+    def create_manual_booking(self,host,starts_at,guest_name,request_id,ends_at=None,gizmo_user_id=None,contact_phone=None):
         try:
             with self.operations:
                 self.renew_account_lease()
-                return self.now(self.cloud.desk('admin_booking',mode='reserve',host_id=str(host),starts_at=starts_at,guest_name=guest_name,request_id=request_id))
-        except Exception as error:return {'error':str(error)}
+                return self.now(self._create_reception_booking(str(host),starts_at,guest_name,request_id,
+                    ends_at,gizmo_user_id,contact_phone))
+        except (ApiError,ValueError) as error:return {'ok':False,'error':str(error)[:200]}
+        except Exception:return {'ok':False,'error':'Связь с Gizmo не подтверждена. Проверьте расписание перед повтором'}
     def login_account(self,host,id,username,request_id,booking_id=None,confirmed=False,privileged_confirmed=False):
         try:
             if confirmed is not True:raise ValueError('Подтвердите вход')
@@ -502,9 +642,28 @@ class App:
         except Exception as e:
             return {'error': str(e)}
 
+    def booking_review_action(self,id,action,assignee='',comment=''):
+        try:
+            if not isinstance(id,str) or len(id)!=36:return {'error':'Некорректный номер сверки'}
+            with self.operations:
+                self.renew_account_lease()
+                if self.native_bookings:
+                    from .manual_native_bookings import ManualNativeBookings
+                    manual=ManualNativeBookings(self.native_bookings,self.store,self.controller.guard)
+                    receipt=manual.review_action(id,action,assignee,comment)
+                    if receipt is not None:return receipt
+                return self.booking_reviews.action(id,action,assignee,comment)
+        except Exception as error:return {'error':str(error)[:160] or 'Сервис сверки недоступен'}
+
     def snapshot(self):
         with self.lock:
-            return {'rentals':self.rentals.list(),'rental_history':self.rentals.history()[-200:],'rental_items':RENTAL_ITEMS,'password_grants':self.password_grants,'password_ready':self.password_ready and self.online,'registrations':self.registrations,'registration_history':self.registration.history()[:100],'registration_ready':self.registration_ready and self.online,'password_sync_error':'Статус заявки на пароль изменился: требуется сверка с сервером' if any(v.get('conflict') for v in self.store.get('password-outcomes',{}).values()) else '', 'backend_label':getattr(self.cloud,'label','Сервер'),'online':self.online,'error':' · '.join(x for x in (self.error,'Еда: '+self.food.error if self.food.error else '') if x),'food':dict(self.food.status),'sync_error':self.sync_error,'last_sync':self.last_sync,'rows':self.rows,'gizmo_bookings':self.native_bookings.calendar if self.native_bookings else [],'gizmo_bookings_at':self.native_bookings.calendar_at if self.native_bookings else None,'alerts':len(self.store.get('alerts',{})),'update':self.updater.snapshot(),'version':VERSION,'muted':time.time()<self.muted_until,'sound':self.sound.settings,'hosts':self.host_rows,'password_requests':self.password_requests,'protocol_ready':self.protocol_ready,'queues':self.queues,'direct':getattr(self.cloud,'direct',False)}
+            manual_reviews=[]
+            if self.native_bookings:
+                from .manual_native_bookings import ManualNativeBookings
+                manual_reviews=ManualNativeBookings(self.native_bookings,self.store,self.controller.guard).reviews()
+            return {'owner_tools_available':getattr(self,'owner_tools_available',False),'booking_reviews':[*manual_reviews,*self.booking_reviews.rows],
+                    'booking_reviews_at':self.booking_reviews.observed_at,'booking_reviews_error':self.booking_reviews.error,
+                    'rentals':self.rentals.list(),'rental_history':self.rentals.history()[-200:],'rental_items':RENTAL_ITEMS,'password_grants':self.password_grants,'password_ready':self.password_ready and self.online,'registrations':self.registrations,'registration_history':self.registration.history()[:100],'registration_ready':self.registration_ready and self.online,'password_sync_error':'Статус заявки на пароль изменился: требуется сверка с сервером' if any(v.get('conflict') for v in self.store.get('password-outcomes',{}).values()) else '', 'backend_label':getattr(self.cloud,'label','Сервер'),'online':self.online,'error':' · '.join(x for x in (self.error,'Еда: '+self.food.error if self.food.error else '') if x),'food':dict(self.food.status),'sync_error':self.sync_error,'last_sync':self.last_sync,'rows':self.rows,'gizmo_bookings':self.native_bookings.calendar if self.native_bookings else [],'gizmo_bookings_at':self.native_bookings.calendar_at if self.native_bookings else None,'alerts':len(self.store.get('alerts',{})),'update':self.updater.snapshot(),'version':VERSION,'muted':time.time()<self.muted_until,'sound':self.sound.status(),'hosts':self.host_rows,'password_requests':self.password_requests,'protocol_ready':self.protocol_ready,'queues':self.queues,'direct':getattr(self.cloud,'direct',False)}
     def acknowledge(self):
         with self.lock:self.store.set('alerts',{})
         self.sound.stop()
@@ -549,10 +708,10 @@ class App:
             try:
                 notices=self.notifications.consume(self.store.get('alerts',{}))
                 if notices:
-                    for event in notices[-3:]:self.toast(*describe(event,self.rows))
-                    if self.sound.settings['enabled']:
-                        kind='attention' if any(e.get('kind')=='attention' for e in notices) else notices[-1].get('kind')
-                        self.alarm(kind)
+                    kind='attention' if any(e.get('kind')=='attention' for e in notices) else notices[-1].get('kind')
+                    try:token=self.alarm(kind)
+                    except (OSError,RuntimeError,ValueError):token=None  # Still display notices without a sound device.
+                    for event in notices[-3:]:self.toast(*describe(event,self.rows),sound_token=token)
             except Exception:
                 # Notification failure must never stop reservation processing.
                 pass
@@ -590,17 +749,21 @@ class App:
         import pystray
         from PIL import Image
         icon=Image.open(ROOT/'desktop'/'assets'/'tray-icon.png').convert('RGBA')
-        self.tray=pystray.Icon('1SHOT',icon,f'1SHOT Desk v{VERSION} · {AUTHOR}',pystray.Menu(pystray.MenuItem('Открыть',self.reveal,default=True),pystray.MenuItem('Выход',lambda *_:self.quit())))
+        self.tray=pystray.Icon('1SHOT',icon,f'1SHOT Desk v{VERSION} · {AUTHOR}',pystray.Menu(pystray.MenuItem('Открыть',self.reveal,default=True),pystray.MenuItem('Выключить сигнал',lambda *_:self.stop_sound()),pystray.MenuItem('Выход',lambda *_:self.quit())))
         threading.Thread(target=self.tray.run,daemon=True).start()
         import webview
-        def factory(html,x,y,width,height):
-            return webview.create_window('1SHOT',html=html,x=x,y=y,width=width,height=height,min_size=(width,height),resizable=False,frameless=True,easy_drag=False,shadow=False,focus=False,on_top=True,background_color='#000000')
+        class ToastButton:
+            def __init__(self,callback):self._callback=callback
+            def dismiss(self):self._callback()
+        def factory(html,x,y,width,height,dismiss):
+            return webview.create_window('1SHOT',html=html,js_api=ToastButton(dismiss),x=x,y=y,width=width,height=height,min_size=(width,height),resizable=False,frameless=True,easy_drag=False,shadow=False,focus=False,on_top=True,background_color='#000000')
         def screen():
             s=webview.screens[0] if webview.screens else None
             return (s.width,s.height) if s else (1920,1080)
         self.toaster=Toaster(factory,screen,ROOT)
         threading.Thread(target=self.update_loop,daemon=True).start()
         threading.Thread(target=self.work,daemon=True).start();threading.Thread(target=self.sync_loop,daemon=True).start();threading.Thread(target=self.food_loop,daemon=True).start()
+        threading.Thread(target=self.booking_reviews.loop,args=(self.stop,lambda:self.online),daemon=True).start()
         if self.native_bookings:
             threading.Thread(target=self.native_bookings.loop,args=(self.stop,lambda:self.online),daemon=True).start()
         # SMM dashboard: hourly per-code totals from Gizmo (numbers only, no guest data).
