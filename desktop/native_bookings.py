@@ -34,7 +34,7 @@ def linked_users(row):
 
 
 class NativeBookings:
-    def __init__(self, gizmo, cloud, bridge, active_status, unit_seconds, *, release_on_arrival=False, arrival_pilot_pc=None):
+    def __init__(self, gizmo, cloud, bridge, active_status, unit_seconds, *, release_on_arrival=False, arrival_pilot_pc=None, attendance_hall=False):
         if active_status not in (0, 1) or unit_seconds not in (1, 60):
             raise ValueError("Проверьте GIZMO_RESERVATION_ACTIVE_STATUS и GIZMO_RESERVATION_UNIT_SECONDS")
         self.gizmo = gizmo
@@ -42,6 +42,7 @@ class NativeBookings:
         self.bridge = bridge
         self.active_status = active_status
         self.unit_seconds = unit_seconds
+        self.attendance_hall = attendance_hall is True
         self.arrival_pilot_pc = arrival_pilot_pc
         self.release_on_arrival = release_on_arrival is True and bool(arrival_pilot_pc)
         self.error = ""
@@ -259,6 +260,12 @@ class NativeBookings:
         schedule, host_ids, reservations = self.observe()
         sources = {row["id"]: row for row in reservations}
         arrival_options = {"arrival_protocol": 1} if self.release_on_arrival else {}
+        if self.attendance_hall:
+            # Only IDs of recent, still active app-created bookings, never customer data.
+            cutoff=utcnow()-timedelta(days=1)
+            recent=[r['id'] for r in reservations if r.get('hosts') and str(r.get('note','')).startswith('1SHOT app request=')
+                    and cutoff < gizmo_timestamp(r['endDate']) <= utcnow()]
+            arrival_options={'attendance_version':2,'recent_app_ids':recent[:128]}
         state = self.server("sync", **schedule, cancel_started=True, self_cancel_version=2,
                             remote_start_version=2, **arrival_options)
         statuses = state.get("desk_statuses", {})
@@ -289,6 +296,9 @@ class NativeBookings:
                     self.release_attended_seat(arrival, host_ids.get(arrival["host_id"]))
                 except ApiError:
                     self.error = "Посадка гостя: проверьте привязку места в Gizmo"
+        if self.attendance_hall:
+            from .attendance import poll
+            poll(self, state.get("attendance_jobs", []), host_ids)
         for check in state.get("cancel_probes", []):
             from .native_guest_actions import probe_cancel
             try:

@@ -63,7 +63,7 @@ jobs:
       - name: Test Gizmo native bookings
         run: python -m unittest discover -s tests -p test_native_bookings.py
       - name: Test native guest start, self-cancel and Desk booking
-        run: python -m unittest tests.test_native_guest_actions tests.test_manual_native_bookings
+        run: python -m unittest tests.test_native_guest_actions tests.test_manual_native_bookings tests.test_hall_attendance
       - name: Test account safety and shutdown
         run: python -m unittest discover -s tests -p test_desk_accounts.py
       - name: Test one-shot notifications, sounds and rentals
