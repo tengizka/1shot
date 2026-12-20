@@ -4,13 +4,13 @@ const fs=require('node:fs');
 const assert=require('node:assert/strict');
 
 (async()=>{
- const browser=await chromium.launch({executablePath:await binary.executablePath(),args:binary.args,headless:true});
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM || await binary.executablePath(),args:process.env.CHROMIUM?['--no-sandbox','--disable-dev-shm-usage']:binary.args,headless:true});
  try {
   const page=await browser.newPage({viewport:{width:340,height:581},timezoneId:'America/New_York',reducedMotion:'reduce'});
   page.setDefaultTimeout(7500);
   const base=Date.UTC(2026,11,4,20),at=m=>new Date(base+m*60000).toISOString();
   await page.clock.install({time:base});
-  let online=true,owns=false,attendance=null,schedule=[],rows=[],viewer=777;
+  let online=true,owns=false,attendance=null,schedule=[],rows=[],viewer=777,accountWhen=at(0),accountReady=true;
   const hosts=['104','105','106','11'].map(host_id=>({host_id,updated_at:at(0),status:host_id==='106'?'busy':'free'}));
   const readActions=[],writes=[],errors=[];
   page.on('pageerror',e=>errors.push(String(e.message)));
@@ -18,7 +18,7 @@ const assert=require('node:assert/strict');
    window.Telegram={WebApp:{initData:'fixture',initDataUnsafe:{user:{id:123}},ready(){},expand(){},enableClosingConfirmation(){},setHeaderColor(){},setBackgroundColor(){}}};
   });
   const calendar=()=>({ready:online,instant_login:true,server_time:at(0),valid_for_ms:30000,
-   cancel_started:true,self_cancel_started:true,remote_start_hosts:['104'],hosts,reservations:schedule});
+   cancel_started:true,self_cancel_started:true,remote_start_hosts:['104'],observed_at:at(0),hosts:hosts.map(h=>h.host_id==='104'?{...h,status:'free'}:h),reservations:schedule});
   const desk=()=>({online,valid_for_ms:online?30000:0});
   await page.route('**/*',async r=>{
    const u=new URL(r.request().url());
@@ -42,9 +42,9 @@ const assert=require('node:assert/strict');
     case 'native_schedule':return r.fulfill({json:calendar()});
     case 'guest_snapshot':{
      if(!owns)return r.fulfill({status:403,json:{error:'Требуется вход'}});
-     const me={data:{username:'7cool-agent',balance:935,available_time:4500,session:attendance},updated_at:at(0)};
+     const me={data:{username:'7cool-agent',balance:935,available_time:4500,session:attendance},updated_at:accountWhen};
      return r.fulfill({json:{booking_backend:'gizmo',hosts,desk:desk(),server_time:at(0),bookings:[],native_bookings:rows,
-      viewer:{telegram_id:123,gizmo_user_id:viewer},ready:{account:online,schedule:online},schedule:calendar(),account:me,commands:[]}});
+      viewer:{telegram_id:123,gizmo_user_id:viewer},ready:{account:online&&accountReady,schedule:online},schedule:calendar(),account:me,commands:[]}});
     }
     case 'native_create':
      writes.push(body);
@@ -57,7 +57,11 @@ const assert=require('node:assert/strict');
     default:return r.fulfill({status:400,json:{error:'Неожиданный вызов: '+body.action}});
    }
   });
-  const refresh=()=>page.evaluate(()=>dispatchEvent(new Event('club:resume')));
+  const refresh=async()=>{
+   const snapshot=owns?page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/club-bookings')&&r.request().postDataJSON().action==='guest_snapshot'):null;
+   await page.evaluate(()=>dispatchEvent(new Event('club:resume')));
+   if(snapshot){await (await snapshot).finished();await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))}
+  };
   await page.goto('https://club.test/');
   await page.locator('#app.active').waitFor();
   await page.waitForFunction(()=>window.nativeBooking?.calendarReady===true);
@@ -129,11 +133,29 @@ const assert=require('node:assert/strict');
   assert.equal(await waiting.isVisible(),true,'last-known owner booking is readable offline');
   online=true;await page.locator('.da-retry').click();
   await page.locator('#club-health').waitFor({state:'hidden'});
+  attendance={key:'ended',host_id:'105'};accountWhen=at(-4);accountReady=false;
+  hosts[0].status='busy';hosts[0].updated_at=at(-0.15); // newer authoritative schedule says free
+  await refresh();
+  await page.waitForFunction(()=>window.clubMyState().session===null&&!document.getElementById('wait-start').disabled);
+  assert.match(await waiting.innerText(),/Пришёл раньше/);
+  schedule.push({host_id:'104',starts_at:at(3),ends_at:at(20)});
+  await refresh();
+  await page.waitForFunction(()=>document.getElementById('wait-start').disabled);
+  assert.equal(writes.length,1,'an intervening booking blocks early handoff');
+  schedule.pop();hosts[0].updated_at=at(0);await refresh();
+  await page.waitForFunction(()=>window.nativeBooking.remoteStartStatus('104',new Date(Date.now()+1800000).toISOString(),new Date(Date.now()+3600000).toISOString())==='busy');
+  assert.equal(writes.length,1,'same-time conflicting live status remains blocked');
+  hosts[0].updated_at=at(-0.15);accountReady=true;accountWhen=at(0);await refresh();
+  await page.locator('#session-screen').getByText('ПК 105',{exact:true}).waitFor();
+  assert.equal(await waiting.isHidden(),true,'confirmed session elsewhere cannot be displaced');
+  accountReady=false;accountWhen=at(-4);await refresh();
+  await waiting.getByRole('button',{name:'Запустить',exact:true}).waitFor();
   await page.locator('#wait-start').click();await page.locator('#ui-confirm .ok').click();
   await waiting.getByText('Запрос на вход отправлен',{exact:true}).waitFor();
   assert.equal(writes.at(-1).action,'native_start');
   assert.equal(writes.at(-1).id,rows[0].id);
   rows=rows.map(b=>({...b,status:'attended',changed_at:at(0)}));
+  accountReady=true;accountWhen=at(0);hosts[0].status='free';
   attendance={key:'session-104',host_id:'104'};
   await refresh();
   await page.locator('#session-screen').getByText('ПК 104',{exact:true}).waitFor();
