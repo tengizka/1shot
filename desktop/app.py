@@ -65,8 +65,7 @@ class App:
             try:
                 self.native_bookings=NativeBookings(self.gizmo,self.cloud,self.bridge,
                     int(active_status or ''),int(duration_unit or ''),
-                    release_on_arrival=(os.getenv('GIZMO_GUEST_LOCK_PILOT_PC','').strip()=='104' and
-                        os.getenv('GIZMO_RELEASE_SEAT_ON_ARRIVAL','false').strip().lower()=='true'), arrival_pilot_pc='104')
+                    attendance_hall=os.getenv('GIZMO_ATTENDANCE_ENABLED','true').strip().lower()=='true')
             except ValueError:
                 self.native_config_error='Проверьте статус и единицы длительности броней Gizmo в настройках Desk'
         from .booking_reviews import BookingReviews
