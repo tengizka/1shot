@@ -328,15 +328,26 @@ window.clubV2=false;
   }
  }
  function lockedByBooking(){syncWaitOwner();return !!knownBooking&&isWaiting(knownBooking)}
+ // The last known session remains useful offline; it must not replace a newly verified
+ // booking screen when Desk now has a fresh calendar for it. The server and Gizmo
+ // still independently check the account and PC immediately before issuing login.
+ function displayedSession(){
+  const session=state.account?.session;
+  if(!session||accountFresh()||!knownBooking?.native||!waitVerified||window.deskAvailability?.blocked)return session;
+  const b=knownBooking;
+  if(b.status==='confirmed'&&native.calendarReady)return null;
+  if(startPending.has(b.status)&&native.calendarReady)return null;
+  return session;
+ }
  window.clubBookingReadOnly=()=>{
   const locked=lockedByBooking();
   return locked||!!state.account?.session||!!profile&&window.clubV2&&(!bookingRead||performance.now()-bookingReadAt>30000);
  };
- window.clubMyState=()=>({booking:lockedByBooking()?knownBooking:null,session:state.account?.session||null,
+ window.clubMyState=()=>({booking:lockedByBooking()?knownBooking:null,session:displayedSession()||null,
   bookingRead,readonly:window.clubBookingReadOnly()});
  function canWaitStart(b){
   if(!waitVerified||window.deskAvailability?.blocked||b.host_id==='1')return false;
-  if(b.native)return !state.account?.session&&b.status==='confirmed'&&native.remoteStartStatus(b.host_id,b.starts_at,b.ends_at)==='free';
+  if(b.native)return !displayedSession()&&b.status==='confirmed'&&native.remoteStartStatus(b.host_id,b.starts_at,b.ends_at)==='free';
   return b.status==='holding'&&!b.for_friend&&b.protocol>=2&&['free','reserved'].includes(liveHostStatus(hostsData[b.host_id]));
  }
  function canNativeCancel(b){
@@ -350,7 +361,7 @@ window.clubV2=false;
    ['requested','waiting','holding','attention','checkin_pending','release_requested'].includes(b.status);
  }
  function renderWait(){
-  const mine=lockedByBooking(), active=!!state.account?.session;
+  const mine=lockedByBooking(), active=!!displayedSession();
   const waiting=mine&&!active;
   if(waiting&&waitFocus!==knownBooking.id){
    waitFocus=knownBooking.id;$('wait-error').textContent='';pickSeat(null);window.hallMotion?.cancel();
@@ -362,7 +373,7 @@ window.clubV2=false;
   waitScreen.hidden=!(waiting&&my);$('app').classList.toggle('booking-wait-mode',waiting&&my);
   $('my-overview').hidden=!my||waiting||active;
   $('nav-my-label').textContent=active?'Мой ПК':'Моя бронь';
-  if(!state.account?.session)displaySessionKey='';
+  if(!active)displaySessionKey='';
   if(my&&!waiting&&!active){
    $('my-overview-copy').textContent=!profile?'Войди, чтобы посмотреть свои брони и сеансы.':
     window.clubV2&&!bookingRead?'Проверяем бронь и активный сеанс.':'Активной брони или сеанса пока нет.';
@@ -507,7 +518,7 @@ window.clubV2=false;
  const hm=sec=>{const m=Math.floor(sec/60);return m>=60?Math.floor(m/60)+' ч '+String(m%60).padStart(2,'0')+' мин':m+' мин'};
  function renderBookingView(){
   renderWait();
-  const current=state.account?.session;
+  const current=displayedSession();
   const shown=!!current&&$('app').dataset.view==='my';
   sessionBanner.hidden=true;sessionScreen.hidden=!shown;
   $('app').classList.toggle('has-session',!!current);
@@ -516,7 +527,7 @@ window.clubV2=false;
  window.renderBookingView=renderBookingView;
  function renderSessionBanner(){
   checkConnecting();
-  const current=state.account?.session,fresh=accountFresh();
+  const current=displayedSession(),fresh=accountFresh();
   const pointer=current?.key||current?.host_id||'';
   if(pointer&&pointer!==displaySessionKey){
    displaySessionKey=pointer;

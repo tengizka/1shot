@@ -146,7 +146,7 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
   }
   for (const rows of intervals.values()) rows.sort((a,b)=>ms(a.starts_at)-ms(b.starts_at));
   sample = {server:server + received - sent, received, expires:sent + Math.min(30000,data.valid_for_ms),
-   intervals, hosts:new Map(data.hosts.map(h=>[h.host_id,h])),
+   observed:ms(data.observed_at), intervals, hosts:new Map(data.hosts.map(h=>[h.host_id,h])),
    instantLogin:data.instant_login===true, cancelStarted:data.cancel_started===true,
    selfCancelStarted:data.self_cancel_started===true,
    remoteStartHosts:new Set(Array.isArray(data.remote_start_hosts)?data.remote_start_hosts:[])};
@@ -278,8 +278,13 @@ window.createNativeBooking = ({sheet, call, open, refresh, showMine, describeSea
    if (!Number.isFinite(ms(endsAt)) || ms(endsAt)<=today()) return 'expired';
    const now = today(), from = ms(startsAt);
    if (!Number.isFinite(from)) return 'unknown';
-   if (playing(id)) return 'busy';
-   if (sample.hosts.get(id)?.status !== 'free') return 'unavailable';
+   const seat = sample.hosts.get(id), legacy = hostsData[id];
+   if (seat?.status==='busy' || ['playing','restarting','busy'].includes(seat?.availability_state)) return 'busy';
+   if (seat?.status!=='free' || seat.availability_state && seat.availability_state!=='free') return 'unavailable';
+   // Independently polled hall status may still be busy for the preceding session.
+   const old = liveHostStatus(legacy);
+   if (['busy','broken'].includes(old) && (!Number.isFinite(sample.observed)||ms(legacy.updated_at)>=sample.observed))
+    return old==='busy'?'busy':'unavailable';
    // An earlier handoff or a pending reservation also blocks the lead-in to this booking.
    if (now < from && intervals(id).some(r => matches(r, now, from))) return 'reserved';
    return 'free';
